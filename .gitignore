@@ -1,3 +1,4 @@
+# Datos y credenciales
 .env
 .env.*
 !.env.example
@@ -13,11 +14,42 @@
 *.pem
 *.key
 *.local
-.DS_Store
-node_modules/
-dist/
+
+# Python
 .venv/
 __pycache__/
+*.py[cod]
 .pytest_cache/
 .ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
 *.egg-info/
+/backend/build/
+/backend/dist/
+
+# Node y Vite
+node_modules/
+dist/
+.vite/
+npm-debug.log*
+*.tsbuildinfo
+
+# Windows
+Thumbs.db
+ehthumbs.db
+[Dd]esktop.ini
+$RECYCLE.BIN/
+
+# Linux y macOS
+.directory
+.Trash-*/
+.fuse_hidden*
+.DS_Store
+
+# Ajustes locales y copias de editores
+.vscode/
+.idea/
+.vs/
+*.swp
+*~

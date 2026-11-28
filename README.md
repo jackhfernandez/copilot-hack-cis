@@ -6,7 +6,11 @@ La demo usa **20 contratos sintéticos**, una regla ilustrativa de riesgo y mét
 
 ## Ejecución local
 
-Requisitos: Python 3.11+, Node.js 22+ y npm. Desde la raíz:
+Requisitos: Python 3.11+, Node.js 22+ y npm.
+
+### Backend en Linux (Zorin OS 18)
+
+Desde la raíz del repositorio:
 
 ```bash
 cp .env.example .env
@@ -20,6 +24,23 @@ python -m uvicorn app.main:app --reload
 
 Si la instalación de Python no incluye `ensurepip`, instala el paquete `python3-venv` de tu distribución o usa `uv venv .venv` y `uv pip install -e '.[dev]'`.
 
+### Backend en Windows (PowerShell)
+
+Desde la raíz del repositorio, con el lanzador `py` disponible:
+
+```powershell
+Copy-Item .env.example .env
+New-Item -ItemType Directory -Force -Path data, artifacts | Out-Null
+Set-Location backend
+py -3 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e '.[dev]'
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload
+```
+
+Cada sistema operativo necesita su propio entorno `.venv`. Si ya tienes un `.env`, consérvalo y omite el comando que copia `.env.example`.
+
+### Frontend en ambos sistemas
+
 En otra terminal, desde la raíz:
 
 ```bash
@@ -27,6 +48,8 @@ cd frontend
 npm ci
 npm run dev
 ```
+
+Si PowerShell bloquea el script `npm.ps1`, usa `npm.cmd ci` y `npm.cmd run dev`.
 
 Abre [la aplicación](http://localhost:5173). FastAPI publica la documentación en [localhost:8000/docs](http://localhost:8000/docs). El proxy de Vite conecta `/api` con FastAPI en el mismo origen de la UI, en desarrollo y con `npm run preview`. Para servir `dist/` por otro medio, configura el fallback de las rutas React a `index.html` y el proxy de `/api` al backend.
 
