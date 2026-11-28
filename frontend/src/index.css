@@ -1,0 +1,36 @@
+@import "tailwindcss";
+
+:root {
+  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+  color: #17243a;
+  background: #f5f7fb;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+@theme {
+  --color-background: #f5f7fb;
+  --color-foreground: #17243a;
+  --color-card: #ffffff;
+  --color-card-foreground: #17243a;
+  --color-primary: #2455ce;
+  --color-primary-foreground: #ffffff;
+  --color-border: #e0e6ef;
+  --color-muted: #eff3f9;
+  --color-muted-foreground: #54647d;
+  --color-ring: #2455ce;
+  --color-sidebar: #0f1b31;
+}
+
+@utility field {
+  @apply h-10 rounded-lg border border-border bg-card px-3 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-ring;
+}
+
+@utility section-label {
+  @apply text-xs font-bold tracking-widest text-muted-foreground uppercase;
+}
+
+button:not(:disabled) {
+  cursor: pointer;
+}

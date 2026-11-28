@@ -1,0 +1,82 @@
+import { Activity, ChartNoAxesCombined, Inbox, Layers3, ShieldCheck } from "lucide-react"
+import { lazy, Suspense } from "react"
+import { Navigate, NavLink, Route, Routes, useLocation } from "react-router-dom"
+import { LoadingState } from "@/components/PageElements"
+import { cn } from "@/lib/utils"
+import { RiskQueuePage } from "@/pages/RiskQueuePage"
+
+const ContractPage = lazy(() => import("@/pages/ContractPage"))
+const MetricsPage = lazy(() => import("@/pages/MetricsPage"))
+
+const navigation = [
+  { path: "/", label: "Bandeja de riesgo", icon: Inbox },
+  { path: "/rendimiento", label: "Rendimiento", icon: ChartNoAxesCombined },
+]
+
+export default function App() {
+  const { pathname } = useLocation()
+  const isMetrics = pathname === "/rendimiento"
+  const isDetail = pathname.startsWith("/contratos/")
+
+  return (
+    <div className="min-h-screen md:grid md:grid-cols-[230px_minmax(0,1fr)]">
+      <aside className="flex flex-col gap-5 bg-sidebar px-4 py-5 text-white md:sticky md:top-0 md:h-screen md:gap-10 md:p-5">
+        <div className="flex items-center gap-3">
+          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-blue-600">
+            <Layers3 className="size-5" aria-hidden />
+          </span>
+          <div>
+            <p className="text-sm font-bold">Millennium</p>
+            <p className="text-xs text-blue-200">Copilot</p>
+          </div>
+        </div>
+        <nav aria-label="Navegación principal">
+          <p className="mb-2 hidden px-3 text-[10px] font-semibold tracking-widest text-slate-400 uppercase md:block">Inteligencia de riesgo</p>
+          <div className="flex flex-wrap gap-1 md:flex-col">
+            {navigation.map(({ path, label, icon: Icon }) => (
+              <NavLink
+                key={path}
+                to={path}
+                end
+                className={({ isActive }) => cn(
+                  "flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-300 hover:bg-white/10 hover:text-white",
+                  (isActive || (path === "/" && isDetail)) && "bg-blue-500/20 text-blue-100",
+                )}
+              >
+                <Icon className="size-4" aria-hidden /> {label}
+              </NavLink>
+            ))}
+          </div>
+        </nav>
+        <div className="mt-auto hidden items-start gap-2.5 rounded-lg border border-white/10 p-3 text-xs text-slate-300 md:flex">
+          <ShieldCheck className="size-4 shrink-0 text-blue-300" aria-hidden />
+          <p><strong className="block text-white">Control humano</strong> Las acciones se revisan antes de ejecutarse.</p>
+        </div>
+      </aside>
+
+      <div className="min-w-0">
+        <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-card px-4 py-3.5 sm:px-8">
+          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+            <Activity className="size-4 text-primary" aria-hidden />
+            <span>Alertas tempranas</span>
+            <span aria-hidden>/</span>
+            <strong className="text-foreground">{isMetrics ? "Rendimiento" : isDetail ? "Contrato" : "Bandeja"}</strong>
+          </div>
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-900">
+            <span className="size-1.5 rounded-full bg-amber-500" aria-hidden /> Modo demostración
+          </span>
+        </header>
+        <main className="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-8 sm:py-8" id="main">
+          <Suspense fallback={<LoadingState />}>
+            <Routes>
+              <Route path="/" element={<RiskQueuePage />} />
+              <Route path="/contratos/:id" element={<ContractPage />} />
+              <Route path="/rendimiento" element={<MetricsPage />} />
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </Suspense>
+        </main>
+      </div>
+    </div>
+  )
+}
