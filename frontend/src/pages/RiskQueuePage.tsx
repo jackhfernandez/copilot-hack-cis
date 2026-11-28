@@ -78,32 +78,33 @@ export function RiskQueuePage() {
                 <p className="mt-1 text-sm text-muted-foreground">Ordenada por probabilidad estimada de atraso.</p>
               </div>
               <div className="flex flex-wrap gap-2">
-                <label className="relative">
-                  <span className="sr-only">Buscar contrato</span>
+                <div className="relative">
+                  <label className="sr-only" htmlFor="contract-search">Buscar contrato</label>
                   <Search className="pointer-events-none absolute top-3 left-3 size-4 text-muted-foreground" aria-hidden />
-                  <input className="field w-full pl-9 sm:w-44" value={search} placeholder="Buscar contrato"
+                  <input id="contract-search" className="field w-full pl-9 sm:w-44" value={search} placeholder="Buscar contrato"
                     onChange={(event) => { setSearch(event.target.value); setPage(1) }} />
-                </label>
-                <label className="relative">
-                  <span className="sr-only">Prioridad</span>
+                </div>
+                <div className="relative">
+                  <label className="sr-only" htmlFor="priority-filter">Prioridad</label>
                   <ListFilter className="pointer-events-none absolute top-3 left-3 size-4 text-muted-foreground" aria-hidden />
-                  <select className="field pl-9" value={priority}
+                  <select id="priority-filter" className="field pl-9" value={priority}
                     onChange={(event) => { setPriority(event.target.value); setPage(1) }}>
                     <option value="todos">Todas las prioridades</option>
                     <option value="priorizados">Solo priorizados</option>
                   </select>
-                </label>
-                <label>
-                  <span className="sr-only">Producto</span>
-                  <select className="field" value={product}
+                </div>
+                <div>
+                  <label className="sr-only" htmlFor="product-filter">Producto</label>
+                  <select id="product-filter" className="field" value={product}
                     onChange={(event) => { setProduct(event.target.value); setPage(1) }}>
                     <option value="">Todos los productos</option>
                     {productOptions.map((option) => <option key={option}>{option}</option>)}
                   </select>
-                </label>
+                </div>
               </div>
             </div>
-            <div className="overflow-x-auto">
+            <div className="relative overflow-x-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+              role="region" aria-label="Tabla de contratos" tabIndex={0}>
               <table className="w-full min-w-[690px] text-left text-sm">
                 <caption className="sr-only">Contratos ordenados por probabilidad de atraso descendente</caption>
                 <thead className="border-y border-border bg-muted/70 text-xs font-semibold text-muted-foreground">
