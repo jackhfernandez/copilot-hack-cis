@@ -1,0 +1,118 @@
+import pandas as pd
+
+from app.schemas import ContractDetail, Evidence, Factor, ModelMetrics, SignalQuality, WeeklyMetric
+from app.services.millennium import ContractSnapshot
+from ml.evaluate import priority_size
+from ml.predict import demo_probability, evaluation_csv
+from ml.preprocessing import SNAPSHOT_KEY, BusinessRules
+
+RULES = BusinessRules()
+WINDOW_DAYS = RULES.lookback_days
+
+
+def contract_details(snapshots: list[ContractSnapshot]) -> list[ContractDetail]:
+    ordered = sorted(
+        (_detail(snapshot) for snapshot in snapshots),
+        key=lambda item: (-item.probability, item.id_contrato),
+    )
+    for contract in ordered[: priority_size(len(ordered), RULES.priority_fraction)]:
+        contract.prioritized = True
+    return ordered
+
+
+def _detail(snapshot: ContractSnapshot) -> ContractDetail:
+    days_late = [payment.days_late for payment in snapshot.payments]
+    late_count = sum(delay > 0 for delay in days_late)
+    max_delay = max(days_late, default=0)
+    observed = snapshot.observed_days
+    status = "suficiente" if observed >= 18 else "limitada" if observed else "sin señal"
+    payment_evidence = (
+        f"{late_count} de {len(days_late)} pagos observados tuvieron atraso. "
+        f"Mayor atraso registrado: {max_delay} días."
+    )
+    reason = (
+        "Atrasos recurrentes en pagos"
+        if late_count >= 2
+        else "Atraso previo en pagos"
+        if late_count
+        else "Pagos observados al día"
+    )
+    action = (
+        "Revisar el historial y valorar un recordatorio antes del vencimiento."
+        if late_count
+        else "Mantener seguimiento habitual y verificar el próximo vencimiento."
+    )
+    return ContractDetail(
+        id_contrato=snapshot.id_contrato,
+        product=snapshot.product,
+        fecha_corte=snapshot.fecha_corte,
+        next_due_date=snapshot.due_date,
+        tracker_model=snapshot.tracker_model,
+        probability=demo_probability(days_late),
+        prioritized=False,
+        alert_reason=reason,
+        recommended_action=action,
+        gps_status=status,
+        gps=SignalQuality(status=status, observed_days=observed, window_days=WINDOW_DAYS),
+        payments=list(snapshot.payments),
+        factors=[
+            Factor(
+                label=reason,
+                direction="aumenta" if late_count else "reduce",
+                detail=payment_evidence,
+            )
+        ],
+        evidence=[
+            Evidence(source="Pagos", label="Historial reciente", detail=payment_evidence),
+            Evidence(
+                source="GPS",
+                label="Cobertura de señal",
+                detail=(
+                    f"Señal en {observed} de {WINDOW_DAYS} días. "
+                    "La ausencia de señal no permite determinar actividad. "
+                    "GPS no interviene en el puntaje simulado."
+                ),
+            ),
+        ],
+    )
+
+
+def demo_metrics() -> ModelMetrics:
+    weekly = [
+        WeeklyMetric(cutoff=date, baseline_recall=baseline, advanced_recall=advanced)
+        for date, baseline, advanced in [
+            ("2026-08-03", 0.50, 0.60),
+            ("2026-08-10", 0.60, 0.50),
+            ("2026-08-17", 0.50, 0.50),
+            ("2026-08-24", 0.60, 0.70),
+        ]
+    ]
+    baseline = sum(row.baseline_recall for row in weekly) / len(weekly)
+    advanced = sum(row.advanced_recall for row in weekly) / len(weekly)
+    return ModelMetrics(
+        baseline_recall=round(baseline, 4),
+        advanced_recall=round(advanced, 4),
+        delta=round(advanced - baseline, 4),
+        weekly=weekly,
+        example_signals=[
+            "Frecuencia de pagos tardíos",
+            "Atraso histórico promedio",
+            "Cobertura de señal por modelo de rastreador (por validar)",
+        ],
+    )
+
+
+def demo_export(contracts: list[ContractDetail]) -> str:
+    # En la demo, evaluacion contiene un corte sintético por cada contrato.
+    rows = pd.DataFrame(
+        [(item.id_contrato, item.fecha_corte) for item in contracts], columns=SNAPSHOT_KEY
+    ).sort_values("id_contrato")
+    index = pd.MultiIndex.from_arrays(
+        [
+            [item.id_contrato for item in contracts],
+            pd.to_datetime([item.fecha_corte for item in contracts], utc=True),
+        ],
+        names=SNAPSHOT_KEY,
+    )
+    predictions = pd.Series([item.probability for item in contracts], index=index, dtype=float)
+    return evaluation_csv(rows, predictions)
