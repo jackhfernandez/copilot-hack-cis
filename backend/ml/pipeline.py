@@ -140,6 +140,7 @@ def run_pipeline(
     allow_derived: bool = False,
     policy: dict | None = None,
     candidates: list | None = None,
+    telemetry: tuple[pd.DataFrame, pd.DataFrame] | None = None,
     log: Callable[[str], None] = print,
 ) -> dict:
     policy = policy or load_policy()
@@ -152,7 +153,8 @@ def run_pipeline(
 
     log("Integrando telemetría en actividad diaria")
     contracts = sorted(installments.id_contrato.unique())
-    activity, queried = load_cache(cache, contracts, policy["gps"])
+    # `telemetry` permite recibir agregados ya calculados (ml.batch) sin caché de puntos.
+    activity, queried = telemetry or load_cache(cache, contracts, policy["gps"])
     activity = activity[activity.fecha < pd.Timestamp(cutoff)]
     queried = queried[queried.fecha < pd.Timestamp(cutoff)]
 
