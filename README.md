@@ -72,6 +72,17 @@ evaluacion.csv            (cuando se entregue)
 
 Salidas: `predicciones.csv` (`id_contrato, fecha_corte, prob_atraso`, todas las filas de `evaluacion` en su orden), `alertas.csv` (motivo y acción), `metrics.json`, `quality.json`, `scoring.json`, `modelo.joblib`.
 
+## Entrenar en Kaggle (autorizado por Millennium)
+
+[`kaggle/millennium_copilot_kaggle.ipynb`](kaggle/millennium_copilot_kaggle.ipynb) descarga el GPS por lotes guardando solo agregados diarios, entrena y exporta un `.zip`.
+
+1. Dataset **privado** con el Excel (y `estados_semanales.csv`, `evaluacion.csv` si existen).
+2. Importa el notebook, mantenlo privado, activa *Internet*, añade el dataset y el secreto `MILLENNIUM_API_KEY`.
+3. *Run All* con `PRUEBA_UNIDADES = 3`; luego `0` (y `ETIQUETAS_DERIVADAS = True` si faltan los estados).
+4. Extrae el `.zip` en `millennium-privado\salidas` y ejecuta `.un.ps1 -Modo real`.
+
+Si cambias código en `backend/` o `politica.json`, regenera con `python kaggle/build_notebook.py`. No subas el notebook con salidas.
+
 ## Reglas de negocio
 
 Todo se ajusta en [`backend/config/politica.json`](backend/config/politica.json): umbral de atraso, horizonte, fracción priorizada, ventanas, definiciones GPS, semanas de prueba, columnas de las tablas oficiales, nombre de la columna de probabilidad y textos de cada gestión. Tras cambiarlo, reinicia y vuelve a entrenar. Si cambia el horizonte a un valor que no sea múltiplo de 7, revisa `build_target`.

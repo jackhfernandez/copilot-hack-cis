@@ -74,3 +74,6 @@ revisiones.json
 *.onnx
 .venv*/
 venv/
+
+# Notebook generado sin salidas ni datos (kaggle/build_notebook.py)
+!/kaggle/millennium_copilot_kaggle.ipynb
