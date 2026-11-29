@@ -59,3 +59,18 @@ $RECYCLE.BIN/
 
 # Ajustes locales del asistente
 .claude/
+
+# Datos del reto fuera de las carpetas habituales: GPS, resultados y modelos
+millennium-privado/
+gps_cache/
+gps_sintetico/
+salidas/
+*.json.gz
+scoring.json
+metrics.json
+quality.json
+revisiones.json
+*.cbm
+*.onnx
+.venv*/
+venv/
