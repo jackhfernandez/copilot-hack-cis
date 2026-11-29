@@ -19,6 +19,8 @@ def private_dir() -> Path:
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=ROOT / ".env",
+        # Windows puede guardar el .env con marca BOM; se acepta igual.
+        env_file_encoding="utf-8-sig",
         extra="ignore",
     )
 
