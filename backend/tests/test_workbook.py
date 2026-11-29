@@ -4,6 +4,7 @@ from datetime import date
 import pytest
 
 from app.services.workbook import WorkbookUnavailable, read_workbook
+from ml.cli import main
 
 CUTOFF = date(2026, 11, 1)
 
@@ -44,3 +45,18 @@ def test_rejects_conflicting_unit_assignment_without_exposing_identifiers(tmp_pa
     with pytest.raises(WorkbookUnavailable, match="No se pudo leer") as raised:
         read_workbook(path, CUTOFF)
     assert "ABCDEF0001" not in str(raised.value)
+
+
+def test_inspection_reports_failures_without_data_values(
+    tmp_path, make_workbook, monkeypatch, capsys
+):
+    path = tmp_path / "millennium-cuotas-y-pagos-1nov.xlsx"
+    make_workbook(path, [("CLI00001", "ABCDEF0001", 1, CUTOFF, "dato-privado", None)])
+    monkeypatch.setenv("MILLENNIUM_PRIVATE_DIR", str(tmp_path))
+    monkeypatch.delenv("MILLENNIUM_WORKBOOK_PATH", raising=False)
+    with pytest.raises(SystemExit) as raised:
+        main(["inspeccionar"])
+    report = str(raised.value)
+    assert "Fecha de pago no reconocida." in report and "workbook.py" in report
+    output = report + capsys.readouterr().out
+    assert "dato-privado" not in output and "ABCDEF0001" not in output

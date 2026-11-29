@@ -11,6 +11,7 @@ import asyncio
 import csv
 import os
 import sys
+import traceback
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -18,6 +19,19 @@ from app.config import ROOT, Settings, private_dir
 
 OFFICIAL_TABLES = ("viajes", "puntos_gps", "contratos", "pagos", "estados_semanales", "evaluacion")
 SAFE_LABEL_LENGTH = 60
+# Textos fijos del propio proyecto: no contienen valores de los datos y pueden mostrarse.
+SAFE_MESSAGES = frozenset(
+    {
+        "No se pudo leer el Excel de cuotas y pagos. Revisa el archivo y su formato.",
+        "El archivo no contiene un Excel válido.",
+        "La cuota no tiene identificadores o vencimiento válidos.",
+        "Fecha de pago no reconocida.",
+        "La unidad está asociada a más de un contrato.",
+        "El contrato tiene más de una unidad.",
+        "Hay cuotas duplicadas con datos distintos.",
+        "Hay cuotas sin fecha de vencimiento.",
+    }
+)
 
 
 def settings() -> Settings:
@@ -84,6 +98,12 @@ def inspect(_arguments) -> None:
                     print(f"  Hoja '{sheet.title}': {len(header)} columnas")
         finally:
             book.close()
+    if path.is_file():
+        from ml.data import load_installments
+
+        # Misma lectura que usan la descarga y el entrenamiento; solo se muestran totales.
+        installments, codes = load_installments(path)
+        print(f"Lectura de cuotas: correcta ({len(codes)} contratos, {len(installments)} cuotas)")
     if directory.is_dir():
         for file in sorted(directory.iterdir()):
             stem = file.stem.lower()
@@ -212,6 +232,22 @@ def summarize(metrics: dict, output: Path) -> None:
     print(f"Salidas en: {output}")
 
 
+def safe_report(error: BaseException) -> str:
+    """Diagnóstico compartible: tipos de error y líneas de código, nunca valores."""
+    lines = ["ERROR (este diagnóstico no incluye datos ni claves; puedes compartirlo):"]
+    current: BaseException | None = error
+    while current is not None:
+        message = str(current) if str(current) in SAFE_MESSAGES else "(mensaje oculto)"
+        lines.append(f"  {type(current).__name__}: {message}")
+        for frame in traceback.extract_tb(current.__traceback__)[-4:]:
+            lines.append(f"    {Path(frame.filename).name}:{frame.lineno} en {frame.name}")
+        current = current.__cause__ or current.__context__
+    kinds = {type(error).__name__, type(error.__cause__).__name__}
+    if "PermissionError" in kinds:
+        lines.append("Sugerencia: cierra el Excel (u otro programa que lo use) y repite.")
+    return "\n".join(lines)
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="python -m ml.cli")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -233,7 +269,10 @@ def main(argv: list[str] | None = None) -> None:
     arguments = parser.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
-    arguments.run(arguments)
+    try:
+        arguments.run(arguments)
+    except Exception as error:
+        raise SystemExit(safe_report(error)) from None
 
 
 if __name__ == "__main__":
