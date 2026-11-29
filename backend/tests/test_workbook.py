@@ -2,25 +2,14 @@ from base64 import b64encode
 from datetime import date
 
 import pytest
-from openpyxl import Workbook
 
-from app.services.workbook import COLUMNS, SHEET, WorkbookUnavailable, read_workbook
+from app.services.workbook import WorkbookUnavailable, read_workbook
 
 CUTOFF = date(2026, 11, 1)
 
 
-def make_workbook(path, rows):
-    book = Workbook()
-    book.active.title = SHEET
-    book.active.append(COLUMNS)
-    for row in rows:
-        book.active.append(row)
-    book.save(path)
-    book.close()
-
-
 @pytest.mark.parametrize("encoded", [True, False])
-def test_loads_official_payments_with_proper_cutoff(tmp_path, encoded):
+def test_loads_official_payments_with_proper_cutoff(tmp_path, encoded, make_workbook):
     path = tmp_path / "payments.xlsx"
     contract = ("CLI00001", "ABCDEF0001")
     rows = [
@@ -43,7 +32,7 @@ def test_loads_official_payments_with_proper_cutoff(tmp_path, encoded):
     assert history.next_due_date == date(2026, 11, 8)
 
 
-def test_rejects_conflicting_unit_assignment_without_exposing_identifiers(tmp_path):
+def test_rejects_conflicting_unit_assignment_without_exposing_identifiers(tmp_path, make_workbook):
     path = tmp_path / "private.xlsx"
     make_workbook(
         path,

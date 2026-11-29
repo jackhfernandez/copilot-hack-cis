@@ -7,25 +7,30 @@ from ml.predict import demo_probability, evaluation_csv
 from ml.preprocessing import SNAPSHOT_KEY, BusinessRules
 
 RULES = BusinessRules()
-WINDOW_DAYS = RULES.lookback_days
 
 
 def contract_details(snapshots: list[ContractSnapshot]) -> list[ContractDetail]:
     ordered = sorted(
         (_detail(snapshot) for snapshot in snapshots),
-        key=lambda item: (-item.probability, item.id_contrato),
+        key=lambda item: (
+            -(item.oldest_days_overdue or 0),
+            -(item.overdue_installments or 0),
+            -(item.probability or 0),
+            item.id_contrato,
+        ),
     )
-    for contract in ordered[: priority_size(len(ordered), RULES.priority_fraction)]:
+    eligible = [item for item in ordered if item.source == "simulado" or item.overdue_installments]
+    for contract in eligible[: priority_size(len(ordered), RULES.priority_fraction)]:
         contract.prioritized = True
     return ordered
 
 
 def _detail(snapshot: ContractSnapshot) -> ContractDetail:
+    if snapshot.source == "real":
+        return _real_detail(snapshot)
     days_late = [payment.days_late for payment in snapshot.payments]
     late_count = sum(delay > 0 for delay in days_late)
     max_delay = max(days_late, default=0)
-    observed = snapshot.observed_days
-    status = "suficiente" if observed >= 18 else "limitada" if observed else "sin señal"
     payment_evidence = (
         f"{late_count} de {len(days_late)} pagos observados tuvieron atraso. "
         f"Mayor atraso registrado: {max_delay} días."
@@ -52,8 +57,8 @@ def _detail(snapshot: ContractSnapshot) -> ContractDetail:
         prioritized=False,
         alert_reason=reason,
         recommended_action=action,
-        gps_status=status,
-        gps=SignalQuality(status=status, observed_days=observed, window_days=WINDOW_DAYS),
+        gps_status=snapshot.gps.status,
+        gps=snapshot.gps,
         payments=list(snapshot.payments),
         factors=[
             Factor(
@@ -68,13 +73,68 @@ def _detail(snapshot: ContractSnapshot) -> ContractDetail:
                 source="GPS",
                 label="Cobertura de señal",
                 detail=(
-                    f"Señal en {observed} de {WINDOW_DAYS} días. "
+                    f"Señal en {snapshot.gps.observed_days} de {snapshot.gps.window_days} días. "
                     "La ausencia de señal no permite determinar actividad. "
                     "GPS no interviene en el puntaje simulado."
                 ),
             ),
         ],
     )
+
+
+def _real_detail(snapshot: ContractSnapshot) -> ContractDetail:
+    unpaid = snapshot.overdue_installments or 0
+    oldest = snapshot.oldest_days_overdue or 0
+    late = sum(payment.days_late > 0 for payment in snapshot.payments)
+    if unpaid:
+        reason = "Cuotas vencidas sin completar"
+        action = "Verificar el saldo actualizado y revisar si corresponde contactar al cliente."
+    elif late:
+        reason = "Atrasos observados en cuotas completadas"
+        action = "Revisar el historial y valorar un recordatorio antes del próximo vencimiento."
+    else:
+        reason = "Sin atraso observado en las cuotas incluidas"
+        action = "Verificar saldo y próximo vencimiento en el sistema de cobranzas."
+    payment_evidence = (
+        f"{unpaid} cuotas vencidas sin completar antes del corte"
+        f"{f'; el mayor atraso era de {oldest} días' if unpaid else ''}. "
+        f"{late} de {len(snapshot.payments)} cuotas completadas se pagaron con atraso."
+    )
+    return ContractDetail(
+        id_contrato=snapshot.id_contrato,
+        product=snapshot.product,
+        fecha_corte=snapshot.fecha_corte,
+        next_due_date=snapshot.due_date,
+        tracker_model=snapshot.tracker_model,
+        probability=None,
+        prioritized=False,
+        alert_reason=reason,
+        recommended_action=action,
+        gps_status=snapshot.gps.status,
+        gps=snapshot.gps,
+        payments=list(snapshot.payments),
+        overdue_installments=unpaid,
+        oldest_days_overdue=oldest,
+        source="real",
+        factors=[],
+        evidence=[
+            Evidence(source="Pagos", label="Cuotas y pagos del Excel", detail=payment_evidence),
+            signal_evidence(snapshot.gps),
+        ],
+    )
+
+
+def signal_evidence(signal: SignalQuality) -> Evidence:
+    if signal.observed_days is None:
+        detail = signal.note or "Consulta Millennium Tracker para verificar si hubo reportes."
+    else:
+        detail = (
+            f"Reportes GPS en {signal.observed_days} de {signal.window_days} días consultados. "
+            "La ausencia de reportes no implica inactividad."
+        )
+        if signal.note:
+            detail = f"{detail} {signal.note}"
+    return Evidence(source="GPS", label="Millennium Tracker", detail=detail)
 
 
 def demo_metrics() -> ModelMetrics:

@@ -4,8 +4,16 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, Field, StringConstraints
 
 Probability = Annotated[float, Field(ge=0, le=1)]
-Source = Literal["simulado"]
-Coverage = Literal["suficiente", "limitada", "sin señal"]
+Source = Literal["simulado", "real"]
+Coverage = Literal[
+    "suficiente",
+    "limitada",
+    "sin señal",
+    "observada",
+    "sin reportes",
+    "no consultada",
+    "no disponible",
+]
 
 
 class Health(BaseModel):
@@ -33,25 +41,28 @@ class PaymentObservation(BaseModel):
 
 class SignalQuality(BaseModel):
     status: Coverage
-    observed_days: int
+    observed_days: int | None
     window_days: int
+    note: str | None = None
 
 
 class ContractSummary(BaseModel):
     id_contrato: str
-    product: str
+    product: str | None
     fecha_corte: date
-    probability: Probability
+    probability: Probability | None
     prioritized: bool
     alert_reason: str
     recommended_action: str
     gps_status: Coverage
+    overdue_installments: int | None = None
+    oldest_days_overdue: int | None = None
     source: Source = "simulado"
 
 
 class ContractDetail(ContractSummary):
-    next_due_date: date
-    tracker_model: str
+    next_due_date: date | None
+    tracker_model: str | None
     factors: list[Factor]
     evidence: list[Evidence]
     gps: SignalQuality
@@ -73,11 +84,11 @@ class WeeklyMetric(BaseModel):
 
 
 class ModelMetrics(BaseModel):
-    status: Literal["demostracion"] = "demostracion"
+    status: Literal["demostracion", "pendiente"] = "demostracion"
     source: Source = "simulado"
-    baseline_recall: Probability
-    advanced_recall: Probability
-    delta: float
+    baseline_recall: Probability | None = None
+    advanced_recall: Probability | None = None
+    delta: float | None = None
     weekly: list[WeeklyMetric]
     example_signals: list[str]
 
