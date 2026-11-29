@@ -1,0 +1,240 @@
+"""Comandos locales. Ninguno envía datos a terceros ni imprime registros individuales.
+
+python -m ml.cli demo          Genera la demostración con datos sintéticos
+python -m ml.cli inspeccionar  Muestra solo esquemas (hojas, columnas, nombres de variables)
+python -m ml.cli descargar     Descarga incremental del GPS a la carpeta privada
+python -m ml.cli entrenar      Entrena, valida y genera CSV, alertas y métricas
+"""
+
+import argparse
+import asyncio
+import csv
+import os
+import sys
+from datetime import date, timedelta
+from pathlib import Path
+
+from app.config import ROOT, Settings, private_dir
+
+OFFICIAL_TABLES = ("viajes", "puntos_gps", "contratos", "pagos", "estados_semanales", "evaluacion")
+SAFE_LABEL_LENGTH = 60
+
+
+def settings() -> Settings:
+    return Settings(_env_file=[ROOT / ".env", private_dir() / ".env"])
+
+
+def workbook_path(config: Settings) -> Path:
+    configured = config.millennium_workbook_path
+    if configured:
+        return (ROOT / configured).resolve()
+    return private_dir() / "millennium-cuotas-y-pagos-1nov.xlsx"
+
+
+def demo(arguments) -> None:
+    from ml.pipeline import run_pipeline
+    from ml.synthetic import DEMO_CUTOFF, generate
+
+    output = Path(arguments.salida or ROOT / "artifacts" / "demo")
+    cache = output / "gps_sintetico"
+    print("Generando cartera y telemetría sintéticas...")
+    installments = generate(cache, contracts=arguments.contratos)
+    metrics = run_pipeline(
+        installments,
+        cache,
+        output,
+        cutoff=DEMO_CUTOFF,
+        source="simulado",
+        allow_derived=True,
+    )
+    summarize(metrics, output)
+
+
+def inspect(_arguments) -> None:
+    """Imprime esquemas, nunca valores de datos."""
+    from openpyxl import load_workbook
+
+    from app.services.workbook import COLUMNS, SHEET, _decode_workbook
+
+    directory = private_dir()
+    print(f"Carpeta privada: {directory} (existe: {directory.is_dir()})")
+    config = settings()
+    print(f"MILLENNIUM_API_KEY configurada: {bool(config.millennium_api_key.get_secret_value())}")
+    print(f"MILLENNIUM_API_BASE_URL configurada: {bool(config.millennium_api_base_url)}")
+    path = workbook_path(config)
+    print(f"Excel de cuotas encontrado: {path.is_file()}")
+    found = set()
+    if path.is_file():
+        from io import BytesIO
+        from zipfile import is_zipfile
+
+        binary = is_zipfile(path)
+        stream = path if binary else BytesIO(_decode_workbook(path.read_bytes()))
+        book = load_workbook(stream, read_only=True, data_only=True)
+        try:
+            for sheet in book.worksheets:
+                header = next(sheet.iter_rows(max_row=1, values_only=True), ())
+                found.add(sheet.title.strip().lower())
+                if sheet.title == SHEET:
+                    missing = [name for name in COLUMNS if name not in header]
+                    print(f"  Hoja '{sheet.title}': columnas {list(header)}")
+                    print(f"    Columnas requeridas faltantes: {missing or 'ninguna'}")
+                else:
+                    # Otras hojas pueden ser texto libre: solo nombre y número de columnas.
+                    print(f"  Hoja '{sheet.title}': {len(header)} columnas")
+        finally:
+            book.close()
+    if directory.is_dir():
+        for file in sorted(directory.iterdir()):
+            stem = file.stem.lower()
+            if stem in OFFICIAL_TABLES and file.suffix == ".csv":
+                found.add(stem)
+                with file.open(encoding="utf-8-sig", errors="replace") as handle:
+                    header = next(csv.reader(handle), [])
+                print(f"  {file.name}: {[name[:SAFE_LABEL_LENGTH] for name in header]}")
+            elif stem in OFFICIAL_TABLES:
+                found.add(stem)
+                print(f"  {file.name}: presente")
+    print("\nDisponibilidad de tablas oficiales:")
+    for name in OFFICIAL_TABLES:
+        print(f"  {name:18s} {'DISPONIBLE' if name in found else 'FALTA'}")
+    for name in ("estados_semanales", "evaluacion"):
+        if name not in found:
+            print(f"BLOQUEO: falta '{name}'. Solo se podrá entrenar/predecir en modo provisional.")
+
+
+def download(arguments) -> None:
+    from ml.data import load_installments
+    from ml.download import DownloadAborted, Downloader, RateLimiter
+    from ml.policy import load_policy
+
+    config = settings()
+    cutoff = config.millennium_cutoff_date
+    start = date.fromisoformat(arguments.desde or load_policy()["entrenamiento"]["inicio_gps"])
+    if start >= cutoff:
+        raise SystemExit("La fecha inicial debe ser anterior al corte.")
+    _, codes = load_installments(workbook_path(config))
+    if arguments.limite_contratos:
+        codes = dict(sorted(codes.items())[: arguments.limite_contratos])
+    cache = private_dir() / "gps_cache"
+    lock = cache / ".descarga.lock"
+    cache.mkdir(parents=True, exist_ok=True)
+    try:
+        descriptor = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError:
+        raise SystemExit(
+            f"Ya hay una descarga activa. Si se interrumpió, elimina {lock}."
+        ) from None
+    os.close(descriptor)
+
+    def progress(done: int, total: int) -> None:
+        if done % 25 == 0 or done == total:
+            print(f"  {done}/{total} ventanas", flush=True)
+
+    try:
+        downloader = Downloader(
+            config.millennium_api_base_url or "https://millenniumtracker.com/api/integrations/v1",
+            config.millennium_api_key,
+            cache,
+            RateLimiter(arguments.por_minuto),
+        )
+        print(
+            f"Descargando {len(codes)} unidades, {start} a {cutoff - timedelta(days=1)}, "
+            f"máximo {arguments.por_minuto} peticiones/min (límite compartido: 240)."
+        )
+        summary = asyncio.run(
+            downloader.run(codes, start, cutoff, days=arguments.dias, progress=progress)
+        )
+    except DownloadAborted as error:
+        raise SystemExit(str(error)) from None
+    except KeyboardInterrupt:
+        raise SystemExit("Interrumpido. Vuelve a ejecutar para continuar desde la caché.") from None
+    finally:
+        lock.unlink(missing_ok=True)
+    print(
+        f"Listo. Ventanas nuevas: {summary.downloaded}; ya en caché: {summary.cached}; "
+        f"fallidas: {summary.failed} {summary.reasons or ''}; peticiones: {summary.requested}."
+    )
+    if summary.clipped:
+        print(
+            f"Aviso: {summary.clipped} ventanas llegaron recortadas "
+            "(la clave puede limitar el intervalo). Se registran como no consultadas."
+        )
+
+
+def train(arguments) -> None:
+    from ml.data import load_installments
+    from ml.pipeline import MissingLabels, run_pipeline
+
+    config = settings()
+    directory = private_dir()
+    output = Path(arguments.salida or directory / "salidas")
+    installments, _ = load_installments(workbook_path(config))
+    try:
+        metrics = run_pipeline(
+            installments,
+            directory / "gps_cache",
+            output,
+            cutoff=config.millennium_cutoff_date,
+            source="real",
+            official=directory,
+            allow_derived=arguments.etiquetas == "derivadas",
+        )
+    except MissingLabels as error:
+        raise SystemExit(str(error)) from None
+    summarize(metrics, output)
+    covered, total = metrics["data"]["contracts_with_gps"], metrics["data"]["contracts"]
+    if covered < total:
+        print(
+            f"AVISO: solo {covered} de {total} contratos tienen telemetría en caché. "
+            "La comparación con GPS no es válida hasta completar `descargar`."
+        )
+
+
+def summarize(metrics: dict, output: Path) -> None:
+    comparison = metrics["gps_comparison"]
+
+    def shown(value) -> str:
+        return "n/d" if value is None else f"{value:.1%}"
+
+    print(f"\nEtiquetas: {metrics['label_source']} | Evaluación: {metrics['evaluation_source']}")
+    print(
+        f"Modelo operativo: {metrics['selected']['model']} [{metrics['selected']['feature_set']}]"
+    )
+    print(f"Mismo modelo ({comparison['model']}) Recall@20% sin GPS vs con GPS:")
+    for period, label in (("development", "desarrollo"), ("test", "prueba")):
+        print(
+            f"  {label:10s} {shown(comparison['pagos'][period]['recall_at_20'])} -> "
+            f"{shown(comparison['pagos_gps'][period]['recall_at_20'])} "
+            f"({comparison['pagos'][period]['positives']} positivos)"
+        )
+    print(f"Regla sin ML (prueba): {shown(metrics['heuristic']['test']['recall_at_20'])}")
+    print(f"Salidas en: {output}")
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(prog="python -m ml.cli")
+    commands = parser.add_subparsers(dest="command", required=True)
+    sub = commands.add_parser("demo")
+    sub.add_argument("--contratos", type=int, default=320)
+    sub.add_argument("--salida")
+    sub.set_defaults(run=demo)
+    commands.add_parser("inspeccionar").set_defaults(run=inspect)
+    sub = commands.add_parser("descargar")
+    sub.add_argument("--desde", help="AAAA-MM-DD; por defecto politica.json")
+    sub.add_argument("--dias", type=int, default=7, help="días por petición")
+    sub.add_argument("--por-minuto", type=int, default=120)
+    sub.add_argument("--limite-contratos", type=int, help="prueba con N unidades")
+    sub.set_defaults(run=download)
+    sub = commands.add_parser("entrenar")
+    sub.add_argument("--etiquetas", choices=["oficiales", "derivadas"], default="oficiales")
+    sub.add_argument("--salida")
+    sub.set_defaults(run=train)
+    arguments = parser.parse_args(argv)
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    arguments.run(arguments)
+
+
+if __name__ == "__main__":
+    main()
