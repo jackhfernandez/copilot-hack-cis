@@ -1,135 +1,116 @@
 # Millennium Copilot
 
-Proyecto para HACK[CIS] UNI 2026. La meta del modelo es predecir qué contratos alcanzarán **7 o más días de atraso en los 14 días posteriores al corte**. La integración actual permite revisar cuotas reales del reto y consultar cobertura histórica de Millennium Tracker.
+Cobranza preventiva para leasing de vehículos (HACK[CIS] UNI 2026, track Fintech). Estima qué contratos llegarán a **7 o más días de atraso en los 14 días posteriores al corte**, explica por qué y propone una gestión que **una persona debe revisar**.
 
-En modo real, la bandeja ordena por antigüedad y cantidad de cuotas vencidas sin completar. Prioriza hasta el 20% de todos los contratos (redondeado hacia arriba), seleccionados solo entre quienes tienen cuotas vencidas. Aún no hay probabilidades ni métricas validadas. Sin credenciales, el modo `mock` conserva el recorrido de demostración con datos sintéticos identificados.
+- **Modelo**: compara regresión logística, Random Forest, HistGradientBoosting y CatBoost con validación temporal purgada, priorizando Recall@20%; el mismo estimador se evalúa con y sin GPS.
+- **Agente**: planifica y encadena 11 herramientas de solo lectura, muestra la traza y la evidencia, rechaza sanciones. Funciona con reglas locales o con un LLM local (Ollama).
+- **Producto**: resumen, bandeja (prevención / mora), ficha del contrato con revisión humana, rendimiento, impacto económico y CSV.
 
-## Ejecución local
+> La demostración usa datos **100% sintéticos**, generados con una relación artificial entre uso y atraso. Sus métricas ejercitan el sistema; no dicen nada sobre la cartera real.
 
-Requisitos: Python 3.11+, Node.js 22+ y npm.
+## Ejecutar en Windows
 
-### Backend en Linux (Zorin OS 18)
-
-Desde la raíz del repositorio:
-
-```bash
-cp .env.example .env
-mkdir -p data artifacts
-cd backend
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -e '.[dev]'
-python -m uvicorn app.main:app --reload --no-access-log
-```
-
-Si la instalación de Python no incluye `ensurepip`, instala el paquete `python3-venv` de tu distribución o usa `uv venv .venv` y `uv pip install -e '.[dev]'`.
-
-### Backend en Windows (PowerShell)
-
-Desde la raíz del repositorio, con el lanzador `py` disponible:
+Requisitos: Python 3.11+ y Node.js 22+. Desde la raíz, en PowerShell:
 
 ```powershell
-Copy-Item .env.example .env
-New-Item -ItemType Directory -Force -Path data, artifacts | Out-Null
-Set-Location backend
-py -3 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -e '.[dev]'
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --no-access-log
+.\run.ps1
 ```
 
-Cada sistema operativo necesita su propio entorno `.venv`. Si ya tienes un `.env`, consérvalo y omite el comando que copia `.env.example`.
+Abre <http://localhost:5173>. La primera vez instala dependencias y entrena la demo (unos minutos).
 
-### Frontend en ambos sistemas
+Si Windows indica que la ejecución de scripts está deshabilitada, puedes permitir scripts locales solo en esa ventana (no cambia la configuración del equipo) y volver a ejecutar:
 
-En otra terminal, desde la raíz:
-
-```bash
-cd frontend
-npm ci
-npm run dev
+```powershell
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned
 ```
 
-Si PowerShell bloquea el script `npm.ps1`, usa `npm.cmd ci` y `npm.cmd run dev`.
+Con LLM local (`ollama serve` activo y el modelo `qwen2.5:3b` descargado):
 
-Abre [la aplicación](http://localhost:5173). FastAPI publica la documentación en [localhost:8000/docs](http://localhost:8000/docs). El proxy de Vite conecta `/api` con FastAPI en el mismo origen de la UI, en desarrollo y con `npm run preview`. Para servir `dist/` por otro medio, configura el fallback de las rutas React a `index.html` y el proxy de `/api` al backend.
-
-### Conectar los datos reales del reto
-
-Coloca el Excel autorizado en una ubicación local, por ejemplo `../millenium-data/` respecto al repositorio. En el `.env` de la raíz, configura y reinicia el backend:
-
-```env
-MILLENNIUM_API_MODE=http
-MILLENNIUM_API_BASE_URL=https://millenniumtracker.com/api/integrations/v1
-MILLENNIUM_API_KEY=
-MILLENNIUM_WORKBOOK_PATH=../millenium-data/millennium-cuotas-y-pagos-1nov.xlsx
-MILLENNIUM_CUTOFF_DATE=2026-11-01
-AI_PROVIDER=mock
+```powershell
+.\run.ps1 -IA auto
 ```
 
-Completa `MILLENNIUM_API_KEY` con tu clave autorizada. Puedes usar rutas absolutas o relativas a la raíz del repositorio; el lector admite XLSX binario y la copia del reto codificada en Base64. Usa el corte correspondiente al archivo. Para el corte del 1 de noviembre se excluyen los pagos de ese día y posteriores, así como las cuotas refinanciadas del conteo de atrasos.
+En Linux/macOS: `cd backend && python -m venv .venv && .venv/bin/pip install -e '.[dev]' && .venv/bin/python -m ml.cli demo && .venv/bin/python -m uvicorn app.main:app` y, en otra terminal, `cd frontend && npm ci && npm run dev`.
 
-La bandeja se carga desde el Excel. **Consultar cobertura GPS**, en el detalle, llama desde FastAPI a `GET /code/{code}` con el encabezado `X-API-Key`. También se consulta al preguntar por GPS en Copilot. Cada consulta pide las 24 horas anteriores al corte (hora de Lima) y muestra solo cobertura agregada. La clave, los códigos de unidad y las posiciones no se exponen al frontend. Si el servicio no responde o restringe el intervalo, el historial de pagos sigue disponible y el GPS indica la limitación.
+## Datos reales (solo en tu equipo)
 
-Mantén ambos servidores en localhost al usar datos reales: todavía no hay controles de acceso para publicar esta aplicación. `AI_PROVIDER=mock` ejecuta el asistente basado en reglas localmente; ninguna evidencia se envía a un LLM.
+En `%USERPROFILE%\millennium-privado` (otra ruta: variable `MILLENNIUM_PRIVATE_DIR`):
 
-## API interna
+```text
+millennium-cuotas-y-pagos-1nov.xlsx
+.env                      MILLENNIUM_API_KEY=...
+                          MILLENNIUM_API_BASE_URL=https://millenniumtracker.com/api/integrations/v1
+estados_semanales.csv     (cuando se entregue)
+evaluacion.csv            (cuando se entregue)
+```
 
-| Método y ruta | Respuesta |
+```powershell
+.\datos.ps1 inspeccionar
+```
+
+```powershell
+.\datos.ps1 descargar --limite-contratos 3
+```
+
+```powershell
+.\datos.ps1 descargar
+```
+
+```powershell
+.\datos.ps1 entrenar --etiquetas derivadas
+```
+
+```powershell
+.\run.ps1 -Modo real
+```
+
+| Paso | Detalle |
 | --- | --- |
-| `GET /api/health` | Estado del proceso y proveedores configurados |
-| `GET /api/contracts` | Bandeja ordenada y conteo de prioridad |
-| `GET /api/contracts/{id}` | Pagos, evidencias y acción sugerida; agrega `?gps=true` para consultar Tracker en modo real |
-| `GET /api/alerts` | Contratos priorizados según el modo configurado |
-| `GET /api/models/metrics` | Resultados ilustrativos en `mock`; estado pendiente en modo real |
-| `GET /api/predictions/export` | CSV sintético en `mock`; `409` en modo real hasta contar con predicciones oficiales |
-| `POST /api/copilot/chat` | Explicación estructurada para `{"id_contrato":"MLN-1056","question":"¿Existe suficiente información GPS?"}` |
+| `inspeccionar` | Muestra hojas, columnas y qué tablas oficiales faltan. No imprime registros. |
+| `descargar` | Incremental y reanudable; 120 peticiones/min por defecto (`--por-minuto`, límite compartido 240); respeta `Retry-After`. Unas 4 500 peticiones para 498 unidades (aprox. 40 min). Que **una sola persona del equipo** descargue a la vez. |
+| `entrenar` | Sin `estados_semanales` se detiene. `--etiquetas derivadas` reconstruye etiquetas desde la planilla y marca todo como provisional. Salidas en `millennium-privado\salidas`. |
 
-El modo `mock` no realiza llamadas externas. Si falta el Excel en modo real, la API de contratos responde con `503`. Las recomendaciones de Copilot requieren revisión humana.
+Salidas: `predicciones.csv` (`id_contrato, fecha_corte, prob_atraso`, todas las filas de `evaluacion` en su orden), `alertas.csv` (motivo y acción), `metrics.json`, `quality.json`, `scoring.json`, `modelo.joblib`.
 
-## Motor de datos
+## Reglas de negocio
 
-`backend/ml/` recibe tablas normalizadas. Estos nombres son **internos y provisionales**; se mapearán cuando se conozca el esquema oficial:
+Todo se ajusta en [`backend/config/politica.json`](backend/config/politica.json): umbral de atraso, horizonte, fracción priorizada, ventanas, definiciones GPS, semanas de prueba, columnas de las tablas oficiales, nombre de la columna de probabilidad y textos de cada gestión. Tras cambiarlo, reinicia y vuelve a entrenar. Si cambia el horizonte a un valor que no sea múltiplo de 7, revisa `build_target`.
 
-| Tabla | Columnas internas esperadas |
-| --- | --- |
-| `contratos` (snapshots) | `id_contrato`, `fecha_corte`, `fecha_vencimiento`, `producto`, `modelo_rastreador` |
-| `pagos` | `id_pago`, `id_contrato`, `fecha_pago`, `fecha_vencimiento` |
-| `viajes` | `id_viaje`, `id_contrato`, `fecha_inicio`, `fecha_fin`, `distance` |
-| `puntos_gps` | `id_punto`, `id_contrato`, `fecha_gps`, `io16` |
-| `estados_semanales` | `id_contrato`, `fecha_estado`, `dias_atraso` |
-| `evaluacion` | `id_contrato`, `fecha_corte`; incluye todas las filas que se deben puntuar |
+## Método y resguardos
 
-- `preprocessing.py`: reglas configurables, normalización de fechas en UTC y deduplicación. Usa estados semanales para detectar nuevos atrasos; excluye atrasos ya existentes al corte y deja sin etiqueta los negativos con seguimiento incompleto. La etiqueta provisional exige estado inicial en el corte y controles cada siete días.
-- `features.py`: filtra eventos estrictamente antes del corte y del vencimiento correspondiente. Agrega pagos y, para el avanzado, cobertura y distancias GPS. Mantiene `distance` en km y convierte `io16` de m a km como señal separada. Sin observaciones, las distancias quedan faltantes; cero días con señal mide cobertura. No usa `ignition`, `totaldistance` ni coordenadas.
-- `train.py` y `evaluate.py`: preparan una regresión logística solo con pagos y CatBoost con pagos, telemetría, producto y rastreador. `validate_and_train()` evalúa ambos sobre la misma población con etiqueta, con validación temporal expansiva. Reserva las últimas seis semanas calendario y purga cortes de entrenamiento cuyos horizontes alcanzan el inicio del siguiente período. Se prioriza `ceil(0,20 × N)` por corte, con desempate por contrato; el Recall@20% agregado es la suma de aciertos sobre la suma de positivos. Sin positivos, no se informa recall.
-- `predict.py`: inferencia con artefactos locales Joblib, explicaciones de CatBoost con SHAP y exportación de `evaluacion` completa, en su orden original. `prob_atraso` es el nombre provisional configurable de la columna de probabilidad.
+- **Corte temporal**: variables solo con eventos estrictamente anteriores al corte (hay prueba automática). Los entrenamientos de validación usan etiquetas cuyo horizonte terminó antes del corte evaluado; con `evaluacion` oficial se purga todo lo que alcance su primer corte.
+- **GPS faltante**: un día sin reportes no genera actividad (no es 0 km); la cobertura distingue "sin señal" de "no consultado".
+- **Unidades**: odómetro leído con su unidad (km o m); distancia por odómetro diario y, si no es utilizable, velocidad × intervalos de hasta 5 min. No se usa `ignition`.
+- **Privacidad**: la caché descarta coordenadas, direcciones y códigos de unidad; la API solo acepta `localhost`; el `.env` privado se lee solo en modo real.
+- **Selección**: se elige con cortes de desarrollo; los de prueba se informan aparte, junto a una regla sin ML y un intervalo bootstrap de la mejora con GPS.
 
-La comparación preparada mide el cambio entre las dos soluciones completas. Para atribuirlo específicamente al GPS habrá que contrastar el mismo estimador con y sin telemetría y revisar resultados por producto, modelo de rastreador y cobertura.
+### Limitaciones conocidas
+
+- La marca "Refinanciada" del Excel refleja el estado al 1 de noviembre; excluir esas cuotas en cortes anteriores puede introducir sesgo.
+- Con el GPS del 31 ago al 1 nov quedan pocos cortes etiquetados: las métricas tienen alta varianza.
+- Las etiquetas derivadas no equivalen a `estados_semanales`.
+- No hay autenticación: no publiques la aplicación en una red.
 
 ## Verificación
 
-```bash
-# Desde backend/, con el entorno Python activado
-ruff check .
-ruff format --check .
-pytest -q
+```powershell
+cd backend; .venv\Scripts\python.exe -m ruff check .; .venv\Scripts\python.exe -m pytest -q
 ```
 
-```bash
-# Desde frontend/
-npm run lint
-npm run typecheck
-npm run build
+```powershell
+cd frontend; npm.cmd run lint; npm.cmd run typecheck; npm.cmd run build
 ```
 
-## Datos confidenciales y cierre del evento
+## Estructura
 
-- Guarda entradas locales en `data/`, modelos y exportaciones en `artifacts/` y credenciales en el `.env` del backend (archivo en la raíz). Git ignora estas rutas, los notebooks de trabajo y formatos habituales de datos y credenciales.
-- Los notebooks locales deben conservarse sin salidas guardadas. Limpia todas las salidas y metadatos sensibles antes de guardar o compartir una copia. No pegues registros reales en conversaciones, issues, logs o servicios externos sin autorización.
-- Al cierre, revisa qué copias se generaron y elimina los datos, modelos, CSV descargados, temporales, notebooks con salidas y copias de las credenciales según las indicaciones de Millennium. Revoca las claves temporales y confirma la eliminación en las ubicaciones autorizadas, incluidas copias y respaldos que correspondan.
+| Carpeta | Contenido |
+| --- | --- |
+| `backend/ml` | descarga, limpieza, variables, modelos, explicaciones, política, CLI, datos sintéticos |
+| `backend/app` | API FastAPI, cartera y agente (`app/agent`) |
+| `frontend/src` | interfaz React |
 
-## Pendientes
+Contrato de la API: `backend/app/schemas.py` ↔ `frontend/src/types/api.ts`; documentación en <http://localhost:8000/docs>.
 
-1. Obtener los estados semanales y la tabla `evaluacion`; confirmar el formato oficial del CSV y el esquema de las señales GPS para entrenamiento.
-2. Entrenar y validar ambos modelos, medir el aporte de GPS y conectar los artefactos y las métricas oficiales a la API.
-3. Incorporar controles de acceso antes de habilitar el modo real fuera de localhost y, si se autoriza, integrar un LLM.
+## Cierre del evento
+
+Elimina `millennium-privado` (datos, caché GPS, salidas, claves) y cualquier copia según las indicaciones de Millennium. Git ignora `data/`, `artifacts/`, `.env`, Excel, CSV y modelos.
