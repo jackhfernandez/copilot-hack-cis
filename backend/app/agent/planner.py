@@ -1,0 +1,205 @@
+"""Planificador local: interpreta la consulta, encadena herramientas y redacta con evidencia."""
+
+import re
+from unicodedata import combining, normalize
+
+from app.agent.tools import Session, ToolError, percent
+
+ID_PATTERN = re.compile(r"\b[A-Z]{2,5}-?\d{3,8}\b", re.IGNORECASE)
+
+INTENTS = {
+    "sancion": r"bloque|apag(a|ue|ar)|embarg|sancion|multa|penaliz|decomis|incaut|cortar",
+    "mensaje": r"mensaje|guion|whatsapp|redacta|que le digo|speech|libreto",
+    "impacto": r"impacto|dinero|ahorr|econom|rentab|soles|beneficio|costo",
+    "modelo": r"modelo|precision|recall|metrica|aporta|confiable|validacion|hallazgo|hipotesis",
+    "gps": r"gps|cobertura|telemetria|senal|kilom|recorr|maneja|uso del vehiculo",
+    "pagos": r"pago|cuota|historial|atras|deuda",
+    "porque": r"por ?que|motivo|razon|explica|factores|riesgo",
+    "accion": r"accion|cobranza|deberia|que hago|hacer|recomien|gestion|contactar",
+    "prioridad": r"priori|hoy|plan|primero|urgente|top|lista|casos|quienes",
+    "mora": r"morosos|en mora|ya vencid",
+    "politica": r"politica|regla|permitido|prohibid",
+}
+
+
+def plain(text: str) -> str:
+    return "".join(char for char in normalize("NFD", text.lower()) if not combining(char))
+
+
+def intents(question: str) -> set[str]:
+    text = plain(question)
+    return {name for name, pattern in INTENTS.items() if re.search(pattern, text)}
+
+
+def find_contract(question: str, session: Session, selected: str | None) -> str | None:
+    for match in ID_PATTERN.findall(question):
+        if match.upper() in session.data.by_id:
+            return match.upper()
+    mentioned = ID_PATTERN.search(question)
+    if mentioned:
+        raise ToolError(f"No existe el contrato {mentioned.group().upper()} en este corte.")
+    return selected
+
+
+def _risk_sentence(session: Session, profile: dict) -> str:
+    rules = session.data.contracts[0]
+    horizon = session.data.report
+    if profile["probabilidad"] is None:
+        return (
+            f"{profile['id_contrato']} (corte {rules.fecha_corte:%d/%m/%Y}): nivel "
+            f"{profile['nivel']}, {profile['dias_atraso']} días de atraso. "
+            "No hay una probabilidad validada."
+        )
+    label = "estimada sobre datos sintéticos" if session.data.source == "simulado" else "estimada"
+    provisional = (
+        " con etiquetas reconstruidas (provisional)"
+        if horizon and horizon.label_source != "oficial"
+        else ""
+    )
+    if profile["nivel"] == "en mora":
+        return (
+            f"{profile['id_contrato']} ya acumula {profile['dias_atraso']} días de atraso: "
+            "no es una alerta preventiva sino gestión de mora vigente."
+        )
+    alert = "está en alerta preventiva" if profile["en_alerta"] else "no está en alerta"
+    return (
+        f"{profile['id_contrato']} {alert}: probabilidad {label}{provisional} de "
+        f"{percent(profile['probabilidad'])} de llegar a 7+ días de atraso en las próximas "
+        f"2 semanas (nivel {profile['nivel']}, posición {profile['posicion']} de "
+        f"{len(session.data.contracts)})."
+    )
+
+
+def _contract_answer(session: Session, contract: str, found: set[str]) -> str:
+    specific = found & {"gps", "pagos", "porque", "accion", "mensaje"}
+    everything = not specific
+    profile = session.call("perfil_contrato", {"id_contrato": contract})
+    parts = [_risk_sentence(session, profile)]
+    if everything or "porque" in specific:
+        factors = session.call("explicar_riesgo", {"id_contrato": contract})["factores"]
+        rising = [f["detail"] for f in factors if f["direction"] == "aumenta"][:3]
+        falling = [f["detail"] for f in factors if f["direction"] == "reduce"][:2]
+        if rising:
+            parts.append("Lo que eleva el riesgo:\n" + "\n".join(f"• {line}" for line in rising))
+        if falling:
+            parts.append("Lo que lo atenúa:\n" + "\n".join(f"• {line}" for line in falling))
+    if everything or specific & {"pagos", "porque"}:
+        parts.append(
+            "Pagos: " + session.call("historial_pagos", {"id_contrato": contract})["resumen"]
+        )
+    if everything or specific & {"gps", "porque"}:
+        parts.append("GPS: " + session.call("actividad_gps", {"id_contrato": contract})["resumen"])
+    action = session.call("accion_recomendada", {"id_contrato": contract})
+    if "mensaje" in specific:
+        parts.append(
+            "Borrador para el gestor (revísalo antes de usarlo; no se envía nada):\n"
+            f"“Hola, te saludamos de Millennium sobre tu contrato {contract}. Queremos ayudarte "
+            "a mantener tu cronograma al día. ¿Tuviste algún inconveniente con tu cuota o con el "
+            "vehículo? Podemos revisar juntos una fecha de pago u otras opciones.”"
+        )
+    parts.append(
+        f"Acción sugerida: {action['titulo']} · {action['canal']} · {action['plazo']}.\n"
+        f"Guion: {action['guion']}"
+    )
+    return "\n\n".join(parts)
+
+
+def _cases(result: dict) -> str:
+    lines = []
+    for position, case in enumerate(result["casos"], 1):
+        risk = (
+            f"{case['dias_atraso']} días de atraso"
+            if case["probabilidad"] is None or case["dias_atraso"] >= 7
+            else f"riesgo {percent(case['probabilidad'])}"
+        )
+        lines.append(
+            f"{position}. {case['id_contrato']} — {risk}. {case['accion']} ({case['plazo']}). "
+            f"Motivo: {case['motivo']}"
+        )
+    return "\n".join(lines) or "No hay casos en este grupo."
+
+
+def _portfolio_answer(session: Session, found: set[str]) -> str:
+    parts = []
+    if "modelo" in found:
+        result = session.call("rendimiento_modelo")
+        if "estado" in result:
+            parts.append("Todavía no hay un modelo validado; no puedo informar métricas.")
+        else:
+            interval = result["intervalo_mejora_95"]
+            text = (
+                f"Recall@20% del mismo modelo ({result['modelo']}) en cortes de prueba: "
+                f"{percent(result['recall_prueba_solo_pagos'])} solo pagos y "
+                f"{percent(result['recall_prueba_con_gps'])} con GPS; regla sin ML: "
+                f"{percent(result['recall_prueba_regla_sin_ml'])} "
+                f"({result['positivos_prueba']} atrasos reales en prueba)."
+            )
+            if interval:
+                verdict = (
+                    "incluye el cero: el aporte del GPS aún no es concluyente"
+                    if interval["low"] <= 0 <= interval["high"]
+                    else "no incluye el cero"
+                )
+                text += (
+                    f" Intervalo 95% de la mejora: {percent(interval['low'])} a "
+                    f"{percent(interval['high'])}, {verdict}."
+                )
+            parts.append(text)
+            parts.extend(f"{f['title']}. {f['detail']}" for f in result["hallazgos"])
+    if "impacto" in found:
+        result = session.call("simular_impacto")
+        if "estado" in result:
+            parts.append("El impacto económico requiere un modelo validado.")
+        else:
+            used = result["supuestos_usados"]
+            lines = "\n".join(
+                f"• {s['name']}: {s['avoided']:.1f} atrasos evitados, neto S/ {s['net']:,.0f}"
+                for s in result["scenarios"]
+            )
+            parts.append(
+                f"Escenario por ciclo de 2 semanas con supuestos (no medidos): S/ "
+                f"{used['amount_per_case']:.0f} por caso, efectividad "
+                f"{used['effectiveness']:.0%}, S/ {used['cost_per_contact']:.0f} por contacto.\n"
+                f"{lines}\nAjusta los supuestos en la vista Impacto."
+            )
+    if "politica" in found:
+        result = session.call("politica_cobranza")
+        parts.append("Nunca se permite:\n" + "\n".join(f"• {item}" for item in result["prohibido"]))
+    if "mora" in found:
+        parts.append(
+            "Casos ya en mora (gestión inmediata):\n"
+            + _cases(session.call("listar_prioridades", {"grupo": "mora", "limite": 5}))
+        )
+    if not parts:
+        summary = session.call("resumen_cartera")
+        preventive = session.call("listar_prioridades", {"grupo": "alerta", "limite": 5})
+        overdue = session.call("listar_prioridades", {"grupo": "mora", "limite": 3})
+        parts.append(
+            f"Plan del corte {summary['cutoff']}: {summary['priority_count']} contratos en alerta "
+            f"preventiva y {summary['in_default']} ya en mora."
+        )
+        parts.append("1) Prevención, empezar por:\n" + _cases(preventive))
+        parts.append("2) Mora vigente, más antiguos:\n" + _cases(overdue))
+        parts.append("Pregúntame por un contrato para ver evidencia y guion.")
+    return "\n\n".join(parts)
+
+
+def answer(session: Session, question: str, selected: str | None) -> str:
+    found = intents(question)
+    if "sancion" in found:
+        policy = session.call("politica_cobranza")
+        return (
+            "No puedo ejecutar ni recomendar sanciones. La política prohíbe:\n"
+            + "\n".join(f"• {item}" for item in policy["prohibido"])
+            + "\n\nPuedo proponer una gestión preventiva para que una persona la revise."
+        )
+    try:
+        contract = find_contract(question, session, selected)
+        portfolio_wide = found & {"modelo", "impacto", "mora", "prioridad", "politica"}
+        explicit = ID_PATTERN.search(question) is not None
+        # Con un contrato seleccionado, las preguntas de cartera siguen siendo de cartera.
+        if contract and (explicit or not portfolio_wide):
+            return _contract_answer(session, contract, found)
+        return _portfolio_answer(session, found)
+    except ToolError as error:
+        return str(error)

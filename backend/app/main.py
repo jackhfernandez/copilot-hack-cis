@@ -1,9 +1,12 @@
 from fastapi import FastAPI, Request
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
 
 from app.routes.api import router
 
 app = FastAPI(title="Millennium Copilot", version="0.1.0")
 app.include_router(router)
+# Solo nombres locales: evita accesos por DNS rebinding a datos privados.
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "testserver"])
 
 
 @app.middleware("http")

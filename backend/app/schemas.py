@@ -1,37 +1,36 @@
-from datetime import date
+from datetime import date, datetime
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, StringConstraints
 
 Probability = Annotated[float, Field(ge=0, le=1)]
 Source = Literal["simulado", "real"]
-Coverage = Literal[
-    "suficiente",
-    "limitada",
-    "sin señal",
-    "observada",
-    "sin reportes",
-    "no consultada",
-    "no disponible",
-]
+Coverage = Literal["observada", "sin reportes", "no consultada", "no disponible"]
+RiskLevel = Literal["en mora", "alto", "medio", "bajo"]
+Decision = Literal["aprobada", "ajustada", "descartada"]
+Engine = Literal["auto", "local", "ollama"]
 
 
 class Health(BaseModel):
     status: Literal["ok"] = "ok"
     millennium_mode: str
     ai_provider: str
+    model_ready: bool
 
 
 class Evidence(BaseModel):
-    source: Literal["Pagos", "GPS"]
+    source: Literal["Pagos", "GPS", "Modelo", "Política", "Cartera"]
     label: str
     detail: str
 
 
 class Factor(BaseModel):
+    feature: str
+    group: Literal["pagos", "actividad", "senal"]
     label: str
     direction: Literal["aumenta", "reduce"]
     detail: str
+    weight: float
 
 
 class PaymentObservation(BaseModel):
@@ -42,69 +41,259 @@ class PaymentObservation(BaseModel):
 class SignalQuality(BaseModel):
     status: Coverage
     observed_days: int | None
+    queried_days: int | None = None
     window_days: int
     note: str | None = None
 
 
+class ActivityDay(BaseModel):
+    date: date
+    state: Literal["reportado", "sin señal", "no consultado"]
+    km: float | None
+    active_hours: int | None
+
+
+class Action(BaseModel):
+    code: str
+    titulo: str
+    canal: str
+    plazo: str
+    guion: str
+    requires_human_review: Literal[True] = True
+
+
+class ReviewRequest(BaseModel):
+    decision: Decision
+    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] = ""
+
+
+class Review(ReviewRequest):
+    action_code: str
+    reviewed_at: datetime
+
+
 class ContractSummary(BaseModel):
     id_contrato: str
-    product: str | None
     fecha_corte: date
+    rank: int
     probability: Probability | None
+    risk_level: RiskLevel
     prioritized: bool
     alert_reason: str
     recommended_action: str
+    action_channel: str
+    action_deadline: str
     gps_status: Coverage
-    overdue_installments: int | None = None
-    oldest_days_overdue: int | None = None
-    source: Source = "simulado"
+    days_overdue: int
+    overdue_installments: int
+    review: Review | None = None
+    source: Source
 
 
 class ContractDetail(ContractSummary):
     next_due_date: date | None
-    tracker_model: str | None
     factors: list[Factor]
     evidence: list[Evidence]
     gps: SignalQuality
+    series: list[ActivityDay]
     payments: list[PaymentObservation]
+    action: Action
+    signals: dict[str, float | None]
 
 
 class ContractQueue(BaseModel):
     total: int
     priority_count: int
     priority_fraction: Probability
+    cutoff: date
     items: list[ContractSummary]
-    source: Source = "simulado"
+    source: Source
+    has_model: bool
+    label_source: str | None
+    evaluation_source: str | None
+
+
+class Count(BaseModel):
+    label: str
+    count: int
+
+
+class Portfolio(BaseModel):
+    source: Source
+    cutoff: date
+    has_model: bool
+    total: int
+    priority_count: int
+    in_default: int
+    early_overdue: int
+    expected_new_defaults: float | None
+    expected_in_priority: float | None
+    without_signal: int
+    reviewed: int
+    levels: list[Count]
+    histogram: list[Count]
+    drivers: list[Count]
+    actions: list[Count]
+
+
+class Scores(BaseModel):
+    recall_at_20: float | None
+    precision_at_20: float | None
+    average_precision: float | None
+    roc_auc: float | None
+    brier: float
+    rows: int
+    positives: int
+
+
+class ModelRow(BaseModel):
+    model: str
+    family: str
+    feature_set: Literal["pagos", "pagos_gps"]
+    development: Scores
+    test: Scores
+
+
+class ReferenceScores(BaseModel):
+    development: Scores
+    test: Scores
+
+
+class SetScores(ReferenceScores):
+    all: Scores
+
+
+class Interval(BaseModel):
+    low: float
+    high: float
+    rounds: int
+
+
+class ModelDelta(BaseModel):
+    model: str
+    delta: float
+
+
+class GpsComparison(BaseModel):
+    model: str
+    family: str
+    pagos: SetScores
+    pagos_gps: SetScores
+    interval: Interval | None
+    by_model: list[ModelDelta]
 
 
 class WeeklyMetric(BaseModel):
     cutoff: date
+    period: Literal["desarrollo", "prueba"]
+    positives: int
     baseline_recall: Probability
     advanced_recall: Probability
 
 
-class ModelMetrics(BaseModel):
-    status: Literal["demostracion", "pendiente"] = "demostracion"
-    source: Source = "simulado"
-    baseline_recall: Probability | None = None
-    advanced_recall: Probability | None = None
-    delta: float | None = None
+class SelectedModel(BaseModel):
+    model: str
+    feature_set: Literal["pagos", "pagos_gps"]
+
+
+class DataSummary(BaseModel):
+    contracts: int
+    installments: int
+    labeled_rows: int
+    positives: int
+    contracts_with_gps: int
+    gps_vehicle_days: int
+    gps_queried_days: int
+
+
+class FeatureQuality(BaseModel):
+    feature: str
+    group: Literal["pagos", "gps"]
+    missing: float
+    unique: int
+    issues: list[str]
+    mean_positive: float | None = None
+    mean_negative: float | None = None
+    standardized_difference: float | None = None
+
+
+class Finding(BaseModel):
+    title: str
+    detail: str
+
+
+class ModelReport(BaseModel):
+    source: Source
+    cutoff: date
+    generated_at: datetime
+    label_source: str
+    evaluation_source: str
+    selected: SelectedModel
+    table: list[ModelRow]
+    heuristic: ReferenceScores
     weekly: list[WeeklyMetric]
-    example_signals: list[str]
+    gps_comparison: GpsComparison
+    development_cutoffs: list[date]
+    test_cutoffs: list[date]
+    data: DataSummary
+    quality: list[FeatureQuality]
+    findings: list[Finding]
+
+
+class ModelMetrics(BaseModel):
+    status: Literal["disponible", "pendiente"]
+    source: Source
+    report: ModelReport | None = None
+
+
+class ImpactRequest(BaseModel):
+    amount_per_case: Annotated[float, Field(gt=0, le=1_000_000)]
+    effectiveness: Probability
+    cost_per_contact: Annotated[float, Field(ge=0, le=100_000)]
+
+
+class ImpactScenario(BaseModel):
+    name: str
+    recall: Probability
+    reached: float
+    avoided: float
+    protected_amount: float
+    cost: float
+    net: float
+
+
+class Impact(BaseModel):
+    source: Source
+    contacts: int
+    expected_new_defaults: float
+    scenarios: list[ImpactScenario]
+    assumptions: list[str]
+
+
+ShortText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
 
 
 class ChatRequest(BaseModel):
-    id_contrato: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
-    question: Annotated[
-        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)
-    ]
+    question: ShortText
+    id_contrato: Annotated[str, StringConstraints(strip_whitespace=True, max_length=80)] | None = (
+        None
+    )
+    engine: Engine | None = None
+
+
+class AgentStep(BaseModel):
+    tool: str
+    arguments: dict[str, str | float | int | None]
+    summary: str
 
 
 class ChatResponse(BaseModel):
-    risk_summary: str
-    alert_reason: str
+    answer: str
+    id_contrato: str | None
+    engine: str
+    steps: list[AgentStep]
     evidence: list[Evidence]
-    recommended_action: str
+    recommended_action: Action | None
     limitations: list[str]
     human_review_required: Literal[True] = True
-    source: Source = "simulado"
+    source: Source
