@@ -56,3 +56,6 @@ $RECYCLE.BIN/
 .vs/
 *.swp
 *~
+
+# Ajustes locales del asistente
+.claude/

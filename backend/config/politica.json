@@ -1,0 +1,71 @@
+{
+  "reglas": {
+    "delay_days": 7,
+    "horizon_days": 14,
+    "priority_fraction": 0.2,
+    "official_weeks": 6,
+    "lookback_days": 28
+  },
+  "gps": {
+    "velocidad_movimiento_kmh": 5,
+    "velocidad_exceso_kmh": 90,
+    "hora_inicio_noche": 22,
+    "hora_fin_noche": 5
+  },
+  "entrenamiento": {
+    "semanas_prueba": 2,
+    "inicio_gps": "2026-08-31"
+  },
+  "tablas_oficiales": {
+    "estados_semanales": {
+      "id_contrato": "id_contrato",
+      "fecha_estado": "fecha_estado",
+      "dias_atraso": "dias_atraso"
+    },
+    "evaluacion": { "id_contrato": "id_contrato", "fecha_corte": "fecha_corte" },
+    "columna_probabilidad": "prob_atraso"
+  },
+  "acciones": {
+    "mora_vigente": {
+      "titulo": "Gestionar la mora vigente",
+      "canal": "Llamada de gestor",
+      "plazo": "Hoy",
+      "guion": "Confirmar saldo actualizado, escuchar el motivo del atraso y acordar una fecha de pago o evaluar reprogramación."
+    },
+    "alerta_con_atraso": {
+      "titulo": "Contacto preventivo antes de llegar a 7 días",
+      "canal": "Llamada de gestor",
+      "plazo": "En 24 horas",
+      "guion": "Recordar la cuota pendiente, preguntar si hubo un imprevisto y ofrecer opciones de pago parcial o fecha comprometida."
+    },
+    "alerta_actividad": {
+      "titulo": "Contacto de apoyo por menor uso del vehículo",
+      "canal": "Llamada de gestor",
+      "plazo": "En 48 horas",
+      "guion": "Preguntar si el vehículo tiene fallas o hubo un problema que reduzca el trabajo; orientar sobre apoyo mecánico o reprogramación."
+    },
+    "alerta_pagos": {
+      "titulo": "Recordatorio personalizado antes del vencimiento",
+      "canal": "WhatsApp y llamada si no responde",
+      "plazo": "En 48 horas",
+      "guion": "Recordar monto y fecha, confirmar medio de pago y registrar el compromiso del cliente."
+    },
+    "verificar_gps": {
+      "titulo": "Verificar el rastreador (gestión técnica)",
+      "canal": "Soporte técnico",
+      "plazo": "Esta semana",
+      "guion": "Revisar conexión y estado del equipo. La falta de señal no indica inactividad ni incumplimiento."
+    },
+    "seguimiento": {
+      "titulo": "Seguimiento habitual",
+      "canal": "Recordatorio automático",
+      "plazo": "Antes del vencimiento",
+      "guion": "Mantener el recordatorio estándar; no se requiere gestión adicional."
+    }
+  },
+  "prohibido": [
+    "Bloquear o apagar el vehículo de forma automática",
+    "Aplicar mora, cargos o sanciones sin revisión de una persona",
+    "Usar ubicaciones o rutinas para presionar al titular"
+  ]
+}

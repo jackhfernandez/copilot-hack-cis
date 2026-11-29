@@ -1,3 +1,4 @@
+import os
 from datetime import date
 from functools import lru_cache
 from pathlib import Path
@@ -7,6 +8,12 @@ from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def private_dir() -> Path:
+    """Carpeta local fuera del repositorio para claves, datos y salidas reales."""
+    configured = os.environ.get("MILLENNIUM_PRIVATE_DIR")
+    return Path(configured) if configured else Path.home() / "millennium-privado"
 
 
 class Settings(BaseSettings):
@@ -20,11 +27,22 @@ class Settings(BaseSettings):
     millennium_api_mode: Literal["mock", "http"] = "mock"
     millennium_workbook_path: str = ""
     millennium_cutoff_date: date = date(2026, 11, 1)
-    ai_provider: str = "mock"
-    ai_api_key: SecretStr = SecretStr("")
+    millennium_artifacts_dir: str = ""
+    ai_provider: str = "local"
     ai_model: str = ""
+    ai_base_url: str = "http://127.0.0.1:11434"
+
+    def artifacts_dir(self) -> Path:
+        if self.millennium_artifacts_dir:
+            return ROOT / self.millennium_artifacts_dir
+        if self.millennium_api_mode == "http":
+            return private_dir() / "salidas"
+        return ROOT / "artifacts" / "demo"
 
 
 @lru_cache
 def get_settings() -> Settings:
+    # El .env privado solo se lee cuando se pide explícitamente el modo real.
+    if os.environ.get("MILLENNIUM_API_MODE") == "http":
+        return Settings(_env_file=[ROOT / ".env", private_dir() / ".env"])
     return Settings()

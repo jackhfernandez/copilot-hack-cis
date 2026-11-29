@@ -50,20 +50,33 @@ class PaymentHistory:
     oldest_days_overdue: int
 
 
+READ_ERRORS = (OSError, ValueError, BadZipFile, InvalidFileException, KeyError, ParseError)
+UNREADABLE = "No se pudo leer el Excel de cuotas y pagos. Revisa el archivo y su formato."
+
+
 def read_workbook(path: Path, cutoff: date) -> dict[str, PaymentHistory]:
     try:
         stat = path.stat()
         return _read_workbook(path, cutoff, stat.st_mtime_ns, stat.st_size)
-    except (OSError, ValueError, BadZipFile, InvalidFileException, KeyError, ParseError) as error:
-        raise WorkbookUnavailable(
-            "No se pudo leer el Excel de cuotas y pagos. Revisa el archivo y su formato."
-        ) from error
+    except READ_ERRORS as error:
+        raise WorkbookUnavailable(UNREADABLE) from error
+
+
+def read_installments(path: Path) -> dict[str, dict[int, Installment]]:
+    try:
+        return _read_rows(path)
+    except READ_ERRORS as error:
+        raise WorkbookUnavailable(UNREADABLE) from error
 
 
 @lru_cache(maxsize=2)
 def _read_workbook(
     path: Path, cutoff: date, _modified: int, _size: int
 ) -> dict[str, PaymentHistory]:
+    return {contract: _history(rows, cutoff) for contract, rows in _read_rows(path).items()}
+
+
+def _read_rows(path: Path) -> dict[str, dict[int, Installment]]:
     with path.open("rb") as file:
         # The supplied .xlsx may arrive as UTF-8 BOM + Base64 instead of a binary ZIP.
         binary = is_zipfile(file)
@@ -74,10 +87,9 @@ def _read_workbook(
             rows = workbook[SHEET].values
             headers = next(rows, ())
             indices = [headers.index(name) for name in COLUMNS]
-            installments = _parse_rows(rows, indices)
+            return _parse_rows(rows, indices)
         finally:
             workbook.close()
-    return {contract: _history(rows, cutoff) for contract, rows in installments.items()}
 
 
 def _decode_workbook(data: bytes) -> bytes:
@@ -138,7 +150,7 @@ def _history(installments: dict[int, Installment], cutoff: date) -> PaymentHisto
             if row.completed is not None and completed_by_cutoff:
                 payments.append(
                     PaymentObservation(
-                        due_date=row.due_date, days_late=(row.completed - row.due_date).days
+                        due_date=row.due_date, days_late=max(0, (row.completed - row.due_date).days)
                     )
                 )
             else:
