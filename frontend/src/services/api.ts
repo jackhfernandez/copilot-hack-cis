@@ -1,4 +1,4 @@
-import type { ChatRequest, ChatResponse, ContractDetail, ContractQueue, ModelMetrics } from "@/types/api"
+import type { ChatRequest, ChatResponse, ContractDetail, ContractQueue, Health, ModelMetrics } from "@/types/api"
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`/api${path}`, init)
@@ -10,9 +10,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  health: (signal?: AbortSignal) => request<Health>("/health", { signal }),
   contracts: (signal?: AbortSignal) => request<ContractQueue>("/contracts", { signal }),
-  contract: (id: string, signal?: AbortSignal) =>
-    request<ContractDetail>(`/contracts/${encodeURIComponent(id)}`, { signal }),
+  contract: (id: string, signal?: AbortSignal, gps = false) =>
+    request<ContractDetail>(`/contracts/${encodeURIComponent(id)}${gps ? "?gps=true" : ""}`, { signal }),
   metrics: (signal?: AbortSignal) => request<ModelMetrics>("/models/metrics", { signal }),
   chat: (payload: ChatRequest) =>
     request<ChatResponse>("/copilot/chat", {

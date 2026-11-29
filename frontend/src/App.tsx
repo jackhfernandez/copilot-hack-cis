@@ -1,9 +1,11 @@
+import { useQuery } from "@tanstack/react-query"
 import { Activity, ChartNoAxesCombined, Inbox, Layers3, ShieldCheck } from "lucide-react"
 import { lazy, Suspense } from "react"
 import { Navigate, NavLink, Route, Routes, useLocation } from "react-router-dom"
 import { LoadingState } from "@/components/PageElements"
 import { cn } from "@/lib/utils"
 import { RiskQueuePage } from "@/pages/RiskQueuePage"
+import { api } from "@/services/api"
 
 const ContractPage = lazy(() => import("@/pages/ContractPage"))
 const MetricsPage = lazy(() => import("@/pages/MetricsPage"))
@@ -14,6 +16,7 @@ const navigation = [
 ]
 
 export default function App() {
+  const { data: health } = useQuery({ queryKey: ["health"], queryFn: ({ signal }) => api.health(signal) })
   const { pathname } = useLocation()
   const isMetrics = pathname === "/rendimiento"
   const isDetail = pathname.startsWith("/contratos/")
@@ -62,9 +65,12 @@ export default function App() {
             <span aria-hidden>/</span>
             <strong className="text-foreground">{isMetrics ? "Rendimiento" : isDetail ? "Contrato" : "Bandeja"}</strong>
           </div>
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-900">
-            <span className="size-1.5 rounded-full bg-amber-500" aria-hidden /> Modo demostración
-          </span>
+          {health && (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-900">
+              <span className="size-1.5 rounded-full bg-amber-500" aria-hidden />
+              {health.millennium_mode === "http" ? "Datos reales · Uso interno" : "Modo demostración"}
+            </span>
+          )}
         </header>
         <main className="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-8 sm:py-8" id="main">
           <Suspense fallback={<LoadingState />}>

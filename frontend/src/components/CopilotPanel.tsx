@@ -4,16 +4,22 @@ import { useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { api } from "@/services/api"
-import type { ChatResponse } from "@/types/api"
+import type { ChatResponse, Source } from "@/types/api"
 
-const suggestions = [
+const demoSuggestions = [
   "¿Por qué tiene este nivel de riesgo?",
   "¿Qué señales explican la predicción?",
   "¿Existe suficiente información GPS?",
   "¿Qué acción debería tomar cobranzas?",
 ]
 
-export function CopilotPanel({ id }: { id: string }) {
+const realSuggestions = [
+  "¿Qué cuotas explican esta revisión?",
+  "¿Hay reportes GPS antes del corte?",
+  "¿Qué acción debería revisar cobranzas?",
+]
+
+export function CopilotPanel({ id, source }: { id: string; source: Source }) {
   const [question, setQuestion] = useState("")
   const [turns, setTurns] = useState<{ question: string; answer: ChatResponse }[]>([])
   const chat = useMutation({
@@ -32,15 +38,15 @@ export function CopilotPanel({ id }: { id: string }) {
         </span>
         <div>
           <h2 className="font-bold">Millennium Copilot</h2>
-          <p className="text-xs text-muted-foreground">Asistente simulado · {id}</p>
+          <p className="text-xs text-muted-foreground">{source === "real" ? "Asistente local" : "Asistente simulado"} · {id}</p>
         </div>
       </header>
       <div className="space-y-4 p-4 sm:p-5">
         <p className="text-sm leading-relaxed text-muted-foreground">
-          Consulta los factores, la cobertura GPS o la acción preventiva de este contrato.
+          Consulta las evidencias de pagos, la cobertura GPS o la acción preventiva de este contrato.
         </p>
         <div className="flex flex-wrap gap-2">
-          {suggestions.map((text) => (
+          {(source === "real" ? realSuggestions : demoSuggestions).map((text) => (
             <Button key={text} variant="outline" className="h-auto whitespace-normal px-2.5 py-1.5 text-left text-xs"
               disabled={chat.isPending} onClick={() => chat.mutate(text)}>
               {text}

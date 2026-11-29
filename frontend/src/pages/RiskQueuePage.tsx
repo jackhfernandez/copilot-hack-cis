@@ -21,7 +21,8 @@ export function RiskQueuePage() {
   const [page, setPage] = useState(1)
 
   const queue = query.data
-  const productOptions = [...new Set(queue?.items.map((contract) => contract.product))].sort()
+  const real = queue?.source === "real"
+  const productOptions = [...new Set(queue?.items.flatMap(({ product }) => product ? [product] : []))].sort()
   const filtered = queue?.items.filter((contract) =>
     contract.id_contrato.toLowerCase().includes(search.trim().toLowerCase())
     && (priority !== "priorizados" || contract.prioritized)
@@ -36,38 +37,59 @@ export function RiskQueuePage() {
     <div className="space-y-5">
       <PageHeading
         title="Bandeja de riesgo"
-        description="Prioriza contratos que podrían alcanzar 7 o más días de atraso en los próximos 14 días."
+        description={real
+          ? "Revisa contratos con cuotas vencidas según el historial disponible al corte."
+          : "Prioriza contratos que podrían alcanzar 7 o más días de atraso en los próximos 14 días."}
         action={cutoff && (
           <span className="inline-flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-sm text-muted-foreground">
             <CalendarDays className="size-4" aria-hidden /> Corte: {shortDate(cutoff)}, {cutoff.slice(0, 4)}
           </span>
         )}
       />
-      <DemoNotice>Explora el flujo con puntajes ilustrativos; no se evalúan contratos reales.</DemoNotice>
+      {real && (
+        <p className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-950">
+          <strong>Cuotas y pagos del reto.</strong> El orden refleja atrasos observados al corte; aún no hay probabilidades validadas.
+        </p>
+      )}
+      {queue?.source === "simulado" && (
+        <DemoNotice>Explora el flujo con puntajes ilustrativos; no se evalúan contratos reales.</DemoNotice>
+      )}
       <QueryState pending={query.isPending} error={query.error} retry={() => void query.refetch()} />
       {queue && (
         <>
           <div className="grid gap-4 sm:grid-cols-3">
             <Card className="p-4 sm:p-5">
               <p className="flex items-center gap-2 text-sm font-semibold text-muted-foreground">
-                <ClipboardList className="size-4 text-primary" aria-hidden /> Contratos evaluados
+                <ClipboardList className="size-4 text-primary" aria-hidden /> {real ? "Contratos en la fuente" : "Contratos evaluados"}
               </p>
               <p className="mt-2 text-3xl font-bold tabular-nums">{queue.total}</p>
-              <p className="mt-1 text-xs text-muted-foreground">En el corte de demostración</p>
+              <p className="mt-1 text-xs text-muted-foreground">{real ? "Excel de cuotas y pagos" : "En el corte de demostración"}</p>
             </Card>
             <Card className="border-blue-200 bg-blue-50/70 p-4 sm:p-5">
               <p className="flex items-center gap-2 text-sm font-semibold text-primary">
                 <Target className="size-4" aria-hidden /> Contratos priorizados
               </p>
               <p className="mt-2 text-3xl font-bold text-blue-900 tabular-nums">{queue.priority_count}</p>
-              <p className="mt-1 text-xs text-blue-800">{percent(queue.priority_fraction)} con mayor riesgo</p>
+              <p className="mt-1 text-xs text-blue-800">
+                {real ? `Hasta el ${percent(queue.priority_fraction)} del corte, según atraso observado`
+                  : `${percent(queue.priority_fraction)} con mayor riesgo`}
+              </p>
             </Card>
             <Card className="p-4 sm:p-5">
               <p className="flex items-center gap-2 text-sm font-semibold text-muted-foreground">
-                <CalendarDays className="size-4 text-primary" aria-hidden /> Horizonte de alerta
+                <CalendarDays className="size-4 text-primary" aria-hidden /> {real ? "Modelo predictivo" : "Horizonte de alerta"}
               </p>
-              <p className="mt-2 text-3xl font-bold tabular-nums">14 <span className="text-lg">días</span></p>
-              <p className="mt-1 text-xs text-muted-foreground">Umbral: 7 días de atraso</p>
+              {real ? (
+                <>
+                  <p className="mt-2 text-2xl font-bold">En validación</p>
+                  <p className="mt-1 text-xs text-muted-foreground">Priorización operativa por historial</p>
+                </>
+              ) : (
+                <>
+                  <p className="mt-2 text-3xl font-bold tabular-nums">14 <span className="text-lg">días</span></p>
+                  <p className="mt-1 text-xs text-muted-foreground">Umbral: 7 días de atraso</p>
+                </>
+              )}
             </Card>
           </div>
 
@@ -75,7 +97,9 @@ export function RiskQueuePage() {
             <div className="flex flex-wrap items-end justify-between gap-4 p-4 sm:p-5">
               <div>
                 <h2 className="text-lg font-bold">Cola de revisión</h2>
-                <p className="mt-1 text-sm text-muted-foreground">Ordenada por probabilidad estimada de atraso.</p>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  {real ? "Ordenada por antigüedad y número de cuotas vencidas." : "Ordenada por probabilidad estimada de atraso."}
+                </p>
               </div>
               <div className="flex flex-wrap gap-2">
                 <div className="relative">
@@ -93,25 +117,25 @@ export function RiskQueuePage() {
                     <option value="priorizados">Solo priorizados</option>
                   </select>
                 </div>
-                <div>
+                {productOptions.length > 0 && <div>
                   <label className="sr-only" htmlFor="product-filter">Producto</label>
                   <select id="product-filter" className="field" value={product}
                     onChange={(event) => { setProduct(event.target.value); setPage(1) }}>
                     <option value="">Todos los productos</option>
                     {productOptions.map((option) => <option key={option}>{option}</option>)}
                   </select>
-                </div>
+                </div>}
               </div>
             </div>
             <div className="relative overflow-x-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
               role="region" aria-label="Tabla de contratos" tabIndex={0}>
               <table className="w-full min-w-[690px] text-left text-sm">
-                <caption className="sr-only">Contratos ordenados por probabilidad de atraso descendente</caption>
+                <caption className="sr-only">{real ? "Contratos ordenados por atraso observado" : "Contratos ordenados por probabilidad de atraso descendente"}</caption>
                 <thead className="border-y border-border bg-muted/70 text-xs font-semibold text-muted-foreground">
                   <tr>
                     <th scope="col" className="px-4 py-3 sm:px-5">Contrato</th>
                     <th scope="col" aria-sort="descending" className="px-3 py-3">
-                      <span className="flex items-center gap-1">Prob. de atraso <ArrowDown className="size-3" aria-hidden /></span>
+                      <span className="flex items-center gap-1">{real ? "Atraso observado" : "Prob. de atraso"} <ArrowDown className="size-3" aria-hidden /></span>
                     </th>
                     <th scope="col" className="px-3 py-3">Motivo principal</th>
                     <th scope="col" className="px-3 py-3">Acción recomendada</th>
@@ -125,17 +149,25 @@ export function RiskQueuePage() {
                         <Link to={`/contratos/${contract.id_contrato}`} className="font-bold text-primary hover:underline">
                           {contract.id_contrato}
                         </Link>
-                        <span className="mt-0.5 block text-xs text-muted-foreground">{contract.product}</span>
+                        {contract.product && <span className="mt-0.5 block text-xs text-muted-foreground">{contract.product}</span>}
                       </th>
                       <td className="min-w-36 px-3 py-3">
-                        <span className="font-bold tabular-nums">{percent(contract.probability)}</span>
+                        <span className="font-bold tabular-nums">
+                          {contract.probability !== null
+                            ? percent(contract.probability)
+                            : `${contract.oldest_days_overdue ?? 0} días`}
+                        </span>
                         {contract.prioritized && (
                           <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-950">Prioridad</span>
                         )}
-                        <div className="mt-1.5 h-1 w-20 overflow-hidden rounded-full bg-muted" aria-hidden>
-                          <div className={cn("h-full rounded-full", contract.prioritized ? "bg-amber-500" : "bg-blue-400")}
-                            style={{ width: `${contract.probability * 100}%` }} />
-                        </div>
+                        {contract.probability !== null ? (
+                          <div className="mt-1.5 h-1 w-20 overflow-hidden rounded-full bg-muted" aria-hidden>
+                            <div className={cn("h-full rounded-full", contract.prioritized ? "bg-amber-500" : "bg-blue-400")}
+                              style={{ width: `${contract.probability * 100}%` }} />
+                          </div>
+                        ) : (
+                          <span className="mt-0.5 block text-xs text-muted-foreground">{contract.overdue_installments} sin completar</span>
+                        )}
                       </td>
                       <td className="px-3 py-3 font-medium">{contract.alert_reason}</td>
                       <td className="max-w-64 px-3 py-3 text-muted-foreground">{contract.recommended_action}</td>

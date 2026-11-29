@@ -9,7 +9,7 @@ import { api } from "@/services/api"
 
 export default function MetricsPage() {
   const query = useQuery({ queryKey: ["metrics"], queryFn: ({ signal }) => api.metrics(signal) })
-  const metrics = query.data
+  const metrics = query.data?.status === "demostracion" ? query.data : undefined
   const points = metrics ? `${metrics.delta > 0 ? "+" : ""}${(metrics.delta * 100).toLocaleString("es-PE")} pp` : ""
 
   return (
@@ -17,14 +17,25 @@ export default function MetricsPage() {
       <PageHeading
         title="Rendimiento del modelo"
         description="Recall@20% mide qué parte de los nuevos atrasos se detecta dentro del 20% de contratos priorizados."
-        action={(
+        action={metrics && (
           <Button asChild variant="outline">
             <a href={api.exportUrl} download><Download aria-hidden /> Descargar CSV simulado</a>
           </Button>
         )}
       />
-      <DemoNotice>Las cifras y cortes son ilustrativos. Aún no existe validación oficial ni evidencia de mejora por GPS.</DemoNotice>
+      {metrics && (
+        <DemoNotice>Las cifras y cortes son ilustrativos. Aún no existe validación oficial ni evidencia de mejora por GPS.</DemoNotice>
+      )}
       <QueryState pending={query.isPending} error={query.error} retry={() => void query.refetch()} />
+      {query.data?.status === "pendiente" && (
+        <Card className="p-5">
+          <h2 className="text-lg font-bold">Validación oficial pendiente</h2>
+          <p className="mt-2 text-sm text-muted-foreground">
+            Se necesitan estados semanales para medir Recall@20% y la tabla de evaluación para
+            exportar predicciones. Aún no hay un resultado validado sobre el aporte de GPS.
+          </p>
+        </Card>
+      )}
       {metrics && (
         <>
           <div className="grid gap-4 sm:grid-cols-3">
