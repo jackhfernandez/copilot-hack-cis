@@ -76,6 +76,25 @@ function Report({ report }: { report: ModelReport }) {
         </Card>
       )}
 
+      {report.denominators.length > 0 && (
+        <Card className="p-5">
+          <CardTitle title="¿20% de qué? Depende de la regla oficial" hint="Mismo modelo y mismos atrasos. Cambia el cupo: sobre contratos prevenibles o sobre toda la cartera (configurable en politica.json)" />
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[520px] text-left text-sm tabular-nums">
+              <thead className="section-label border-b border-border">
+                <tr>{["Estrategia", "20% de prevenibles", "20% de toda la cartera", "Prevenibles marcados con este cupo"].map((title) => <th key={title} className="px-2 py-2">{title}</th>)}</tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {report.denominators.map((row) => (
+                  <tr key={row.strategy}><td className="px-2 py-1.5">{row.strategy}</td><td className="px-2 py-1.5">{percent(row.eligible_only)}</td><td className="px-2 py-1.5">{percent(row.all_contracts)}</td><td className="px-2 py-1.5">{percent(row.eligible_share_marked)}</td></tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="mt-2 text-xs text-muted-foreground">La segunda cifra es mayor porque se atiende a más contratos, no porque el modelo sea mejor.</p>
+        </Card>
+      )}
+
       {report.ablation.length > 0 && (
         <div className="grid gap-4 xl:grid-cols-[1.2fr_1fr]">
           <Card className="p-5">

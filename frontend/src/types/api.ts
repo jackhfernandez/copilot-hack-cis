@@ -185,6 +185,7 @@ export interface ModelReport {
     share_of_new_defaults: number
     weekly: { cutoff: string; rate_late: number | null; rate_current: number | null }[]
   } | null
+  denominators: { strategy: string; eligible_only: number; all_contracts: number; eligible_share_marked: number }[]
   submission: { rows: number; rows_in_default: number; default_mode: string; historical_persistence: number | null } | null
   weekly: {
     cutoff: string
@@ -256,6 +257,77 @@ export interface Impact {
     break_even_effectiveness: number | null
   }[]
   assumptions: string[]
+}
+
+export interface UploadedFile {
+  name: string
+  content_base64: string
+}
+
+export interface InstallmentInput {
+  numero_cuota: number
+  fecha_vencimiento: string
+  fecha_primer_pago: string
+  fecha_completada: string
+  refinanciada: boolean
+}
+
+export interface SingleRequest {
+  cutoff: string
+  id_contrato: string
+  cuotas: InstallmentInput[]
+  gps_file: UploadedFile | null
+}
+
+export interface BatchRequest {
+  cutoff: string
+  cuotas: UploadedFile
+  gps: UploadedFile | null
+}
+
+export interface PredictionResult {
+  id: string | null
+  cutoff: string
+  model: string
+  trained_cutoff: string
+  uses_gps: boolean
+  contracts: number
+  scored: number
+  in_default: number
+  priority_count: number
+  insufficient: { id_contrato: string; reasons: string[] }[]
+  warnings: string[]
+  items: ContractDetail[]
+}
+
+export interface PredictionInfo {
+  ready: boolean
+  source: Source
+  reason: string | null
+  model: string | null
+  uses_gps: boolean
+  trained_cutoff: string | null
+  min_cutoff: string | null
+  max_cutoff: string | null
+  min_installments: number
+  active_batch: string | null
+  active_cutoff: string | null
+}
+
+export interface Plan {
+  capacidad: number
+  elegibles: number
+  fraccion: number
+  grupos: { perfil: string; estrategia: string; contratos: number; atrasos_esperados: number; ejemplos: string[] }[]
+  atrasos_esperados_cubiertos: number
+  atrasos_esperados_total: number
+  alcance_medido_en_validacion: number | null
+  alcance_regla_en_validacion: number | null
+  mora_vigente: number
+  mora_mas_antigua: string[]
+  revision_tecnica_gps: string[]
+  revision_tecnica_total: number
+  primeros: { id_contrato: string; probabilidad: number; dias_atraso: number; accion: string; plazo: string }[]
 }
 
 export interface ChatRequest {

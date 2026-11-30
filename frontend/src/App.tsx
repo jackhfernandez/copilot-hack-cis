@@ -1,5 +1,5 @@
-import { useQuery } from "@tanstack/react-query"
-import { Activity, Bot, ChartNoAxesCombined, Coins, Inbox, Layers3, LayoutDashboard, ShieldCheck } from "lucide-react"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { Activity, Bot, FileUp, ChartNoAxesCombined, ClipboardList, Coins, Inbox, Layers3, LayoutDashboard, ShieldCheck } from "lucide-react"
 import { lazy, Suspense } from "react"
 import { Navigate, NavLink, Route, Routes, useLocation } from "react-router-dom"
 import { LoadingState } from "@/components/PageElements"
@@ -12,10 +12,14 @@ const ContractPage = lazy(() => import("@/pages/ContractPage"))
 const MetricsPage = lazy(() => import("@/pages/MetricsPage"))
 const ImpactPage = lazy(() => import("@/pages/ImpactPage"))
 const AgentPage = lazy(() => import("@/pages/AgentPage"))
+const PredictPage = lazy(() => import("@/pages/PredictPage"))
+const PlanPage = lazy(() => import("@/pages/PlanPage"))
 
 const navigation = [
   { path: "/", label: "Resumen", icon: LayoutDashboard },
   { path: "/bandeja", label: "Bandeja de gestión", icon: Inbox },
+  { path: "/plan", label: "Plan de cobranza", icon: ClipboardList },
+  { path: "/nuevas", label: "Nuevas predicciones", icon: FileUp },
   { path: "/agente", label: "Agente", icon: Bot },
   { path: "/rendimiento", label: "Rendimiento", icon: ChartNoAxesCombined },
   { path: "/impacto", label: "Impacto", icon: Coins },
@@ -25,6 +29,9 @@ export default function App() {
   const { data: health } = useQuery({ queryKey: ["health"], queryFn: ({ signal }) => api.health(signal) })
   const { pathname } = useLocation()
   const isDetail = pathname.startsWith("/contratos/")
+  const batch = useQuery({ queryKey: ["predict-info"], queryFn: ({ signal }) => api.predictInfo(signal) })
+  const client = useQueryClient()
+  const reset = useMutation({ mutationFn: api.resetBatch, onSuccess: () => client.invalidateQueries() })
   const section = isDetail ? "Contrato" : navigation.find((item) => item.path === pathname)?.label
 
   return (
@@ -78,11 +85,19 @@ export default function App() {
             </span>
           )}
         </header>
+        {batch.data?.active_batch && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-blue-300 bg-blue-100 px-4 py-2.5 text-sm text-blue-950 sm:px-8" role="status">
+            <span><strong>Estás viendo una cartera cargada</strong> (corte {batch.data.active_cutoff}). La cartera original y su CSV no cambiaron.</span>
+            <button type="button" className="rounded-md bg-white px-3 py-1 font-semibold shadow-xs disabled:opacity-50" disabled={reset.isPending} onClick={() => reset.mutate()}>Volver a la original</button>
+          </div>
+        )}
         <main className="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-8 sm:py-8" id="main">
           <Suspense fallback={<LoadingState />}>
             <Routes>
               <Route path="/" element={<OverviewPage />} />
               <Route path="/bandeja" element={<RiskQueuePage />} />
+              <Route path="/plan" element={<PlanPage />} />
+              <Route path="/nuevas" element={<PredictPage />} />
               <Route path="/agente" element={<AgentPage />} />
               <Route path="/impacto" element={<ImpactPage />} />
               <Route path="/contratos/:id" element={<ContractPage />} />

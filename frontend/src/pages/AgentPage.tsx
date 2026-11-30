@@ -1,3 +1,6 @@
+import { Download } from "lucide-react"
+import { Button } from "@/components/ui/button"
+import { api } from "@/services/api"
 import { CopilotPanel } from "@/components/CopilotPanel"
 import { CardTitle, PageHeading } from "@/components/PageElements"
 import { Card } from "@/components/ui/card"
@@ -8,6 +11,9 @@ const TOOLS = [
   ["actividad_gps", "Cobertura y uso, sin ubicaciones"],
   ["explicar_riesgo", "Factores del modelo en lenguaje de negocio"],
   ["accion_recomendada · politica_cobranza", "Gestión permitida y límites"],
+  ["plan_cobranza · comparar_escenarios", "Plan según capacidad y escenarios"],
+  ["comparar_contratos · datos_insuficientes", "Varios contratos y vacíos de información"],
+  ["informe_ejecutivo", "Informe con observado, estimado y supuestos"],
   ["tendencia_cartera", "Cómo cambia la cartera semana a semana"],
   ["resultado_priorizacion · limitaciones_prediccion", "Alcance del 20% y qué no se puede afirmar"],
   ["rendimiento_modelo · simular_impacto", "Validación y escenario económico"],
@@ -17,10 +23,14 @@ export default function AgentPage() {
   return (
     <div className="space-y-5">
       <PageHeading eyebrow="IA agéntica" title="Agente de cobranza"
+        action={<Button asChild variant="outline"><a href={api.reportUrl}><Download aria-hidden /> Informe ejecutivo</a></Button>}
         description="Planifica qué consultar, encadena herramientas de solo lectura, cita la evidencia y propone; una persona decide." />
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <CopilotPanel suggestions={[
           "¿Qué contratos debemos revisar hoy?",
+          "Tengo capacidad para 25 llamadas, arma un plan",
+          "Prepara un informe para la gerencia",
+          "¿Dónde faltan datos para decidir?",
           "¿Cómo cambia el riesgo de la cartera?",
           "¿Qué resultado tendría priorizar el 20% de mayor riesgo?",
           "¿Cuáles son las limitaciones de la predicción?",

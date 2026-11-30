@@ -34,3 +34,8 @@
 button:not(:disabled) {
   cursor: pointer;
 }
+
+/* En pantallas angostas, las celdas de rejilla deben poder encoger: las tablas se desplazan. */
+.grid > * {
+  min-width: 0;
+}

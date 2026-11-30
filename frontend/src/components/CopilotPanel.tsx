@@ -16,6 +16,12 @@ interface Turn {
 function Reply({ reply }: { reply: ChatResponse }) {
   return (
     <div className="space-y-2.5">
+      <p className={cn("w-fit rounded-full px-2.5 py-0.5 text-xs font-bold", reply.engine === "local" ? "bg-muted text-foreground" : "bg-violet-100 text-violet-900")}>
+        {reply.engine === "local" ? "Respondido por reglas (sin modelo de lenguaje)" : `Redactado por modelo local ${reply.engine.replace("ollama:", "")}`}
+      </p>
+      {reply.limitations.some((note) => note.includes("generada por reglas")) && (
+        <p className="text-xs text-amber-900">{reply.limitations.find((note) => note.includes("generada por reglas"))}</p>
+      )}
       <details className="rounded-lg border border-border bg-muted/60 text-xs" open>
         <summary className="flex cursor-pointer items-center gap-1.5 px-3 py-2 font-semibold">
           <Wrench className="size-3.5 text-primary" aria-hidden />
