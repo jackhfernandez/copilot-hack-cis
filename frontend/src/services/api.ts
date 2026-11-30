@@ -43,4 +43,5 @@ export const api = {
   chat: (payload: ChatRequest) => post<ChatResponse>("/agent/chat", payload),
   predictionsUrl: "/api/predictions/export",
   alertsUrl: "/api/alerts/export",
+  rankingUrl: "/api/ranking/export",
 }

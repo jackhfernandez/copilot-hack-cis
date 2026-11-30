@@ -20,6 +20,9 @@ function Report({ report }: { report: ModelReport }) {
   const interval = gps.interval
   const inconclusive = !interval || (interval.low <= 0 && interval.high >= 0)
   const wins = gps.by_model.filter((row) => row.delta > 0).length
+  const ruleGap = report.uncertainty.operative_vs_rule_test
+  const nestedGap = report.uncertainty.nested_vs_rule
+  const only = report.diagnostics?.gps_only
   return (
     <>
       <ProvenanceNotice />
@@ -38,6 +41,77 @@ function Report({ report }: { report: ModelReport }) {
         {" "}El GPS mejora el Recall@20% en {wins} de {gps.by_model.length} configuraciones. La prueba contiene {gps.pagos.test.positives} atrasos reales; con pocas semanas, la varianza es alta.
       </Card>
 
+      {report.operative && (
+        <Card className="p-5">
+          <CardTitle title="Comparación de estrategias" hint="Recall@20% por periodo. La prueba ya fue examinada en iteraciones anteriores: no es una evaluación final independiente." />
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[560px] text-left text-sm tabular-nums">
+              <thead className="section-label border-b border-border">
+                <tr>{["Estrategia", "Desarrollo", "Prueba (examinada)", "Brier prueba"].map((title) => <th key={title} className="px-3 py-2">{title}</th>)}</tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {[
+                  { name: "Regla por atraso actual", scores: report.heuristic },
+                  { name: "Mismo modelo · solo pagos", scores: gps.pagos },
+                  { name: "Mismo modelo · pagos + GPS", scores: gps.pagos_gps },
+                  ...(only ? [{ name: "Solo GPS (diagnóstico)", scores: only }] : []),
+                  { name: `Modelo operativo (${report.selected.model})`, scores: report.operative },
+                ].map((row) => (
+                  <tr key={row.name}>
+                    <td className="px-3 py-2">{row.name}</td>
+                    <td className="px-3 py-2">{percent(row.scores.development.recall_at_20)}</td>
+                    <td className="px-3 py-2">{percent(row.scores.test.recall_at_20)}</td>
+                    <td className="px-3 py-2">{number(row.scores.test.brier, 4)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <ul className="mt-3 space-y-1 text-sm">
+            {report.nested && <li><strong>Selección anidada</strong> (modelo sin optimizar, elegido solo con cortes anteriores, {report.nested.cutoffs} cortes): {percent(report.nested.model.recall_at_20)} frente a {percent(report.nested.rule.recall_at_20)} de la regla.{nestedGap && ` Intervalo 95% de la diferencia: ${points(nestedGap.low)} a ${points(nestedGap.high)}.`}</li>}
+            {ruleGap && <li><strong>Modelo operativo frente a la regla en prueba</strong>, intervalo 95% por contrato: {points(ruleGap.low)} a {points(ruleGap.high)}. {ruleGap.low > 0 ? "Queda por encima de cero." : "Incluye el cero: no es concluyente."}</li>}
+            {report.uncertainty.gps_same_model_weeks && <li><strong>Aporte del GPS remuestreando además semanas</strong> (orientativo, pocas semanas): {points(report.uncertainty.gps_same_model_weeks.low)} a {points(report.uncertainty.gps_same_model_weeks.high)}.</li>}
+            {report.calibration && <li><strong>Calibración:</strong> {report.calibration.applied ? "aplicada porque mejoró el Brier posterior." : "no se aplicó: no mejoró el Brier posterior."}</li>}
+          </ul>
+        </Card>
+      )}
+
+      {report.ablation.length > 0 && (
+        <div className="grid gap-4 xl:grid-cols-[1.2fr_1fr]">
+          <Card className="p-5">
+            <CardTitle title="Ablación: ¿qué grupo de variables aporta?" hint={`${gps.family} con pagos + GPS, quitando un grupo cada vez`} />
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[480px] text-left text-sm tabular-nums">
+                <thead className="section-label border-b border-border">
+                  <tr>{["Configuración", "Variables", "Recall@20% desarrollo", "Recall@20% prueba"].map((title) => <th key={title} className="px-2 py-2">{title}</th>)}</tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {report.ablation.map((row) => (
+                    <tr key={row.group}>
+                      <td className="px-2 py-1.5">{row.group}</td><td className="px-2 py-1.5">{row.features}</td>
+                      <td className="px-2 py-1.5">{percent(row.development.recall_at_20)}</td><td className="px-2 py-1.5">{percent(row.test.recall_at_20)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+          <Card className="p-5">
+            <CardTitle title="Variables con más peso" hint="Aporte medio absoluto en el modelo operativo, corte actual" />
+            <ul className="space-y-2">
+              {report.importance.slice(0, 10).map((row) => (
+                <li key={row.feature}>
+                  <div className="flex justify-between gap-3 text-sm"><span>{row.label}</span><span className="text-xs text-muted-foreground">{row.group}</span></div>
+                  <div className="mt-1 h-2 rounded-r bg-muted" aria-hidden>
+                    <div className="h-full rounded-r" style={{ width: `${(row.weight / report.importance[0].weight) * 100}%`, background: chart.primary }} />
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        </div>
+      )}
+
       <div className="grid gap-4 xl:grid-cols-[1.4fr_1fr]">
         <Card className="p-5">
           <CardTitle title="Recall@20% por corte" hint="Cada corte se predice entrenando solo con etiquetas ya cerradas (validación temporal expansiva y purgada)" />
@@ -49,6 +123,7 @@ function Report({ report }: { report: ModelReport }) {
                 <YAxis width={42} domain={[0, 1]} tickFormatter={(value) => percent(Number(value), 0)} tickLine={false} axisLine={false} fontSize={11} />
                 <Tooltip cursor={{ fill: "#eff3f9" }} formatter={(value) => percent(Number(value))} />
                 <Legend iconType="square" wrapperStyle={{ fontSize: 12 }} formatter={(value) => <span className="text-foreground">{value}</span>} />
+                <Bar isAnimationActive={false} name="Regla" dataKey="rule_recall" fill={chart.text} radius={[4, 4, 0, 0]} maxBarSize={26} />
                 <Bar isAnimationActive={false} name="Solo pagos" dataKey="baseline_recall" fill={chart.secondary} radius={[4, 4, 0, 0]} maxBarSize={26} />
                 <Bar isAnimationActive={false} name="Pagos + GPS" dataKey="advanced_recall" fill={chart.primary} radius={[4, 4, 0, 0]} maxBarSize={26} />
               </BarChart>
@@ -70,7 +145,7 @@ function Report({ report }: { report: ModelReport }) {
       </div>
 
       <Card className="p-5">
-        <CardTitle title="Comparación de modelos" hint="La selección usa solo desarrollo; la columna de prueba se mira una vez. La fila resaltada es el modelo operativo." />
+        <CardTitle title="Comparación de modelos" hint="La selección usa solo desarrollo; las columnas de prueba son cortes ya examinados. La fila resaltada es el modelo operativo." />
         <div className="overflow-x-auto">
           <table className="w-full min-w-[760px] text-left text-sm">
             <thead className="section-label border-b border-border">

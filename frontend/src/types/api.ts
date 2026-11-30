@@ -11,6 +11,7 @@ export interface Health {
   millennium_mode: "mock" | "http"
   ai_provider: string
   model_ready: boolean
+  live_gps: boolean
 }
 
 export interface Evidence {
@@ -89,6 +90,8 @@ export interface ContractDetail extends ContractSummary {
   payments: { due_date: string; days_late: number }[]
   action: Action
   signals: Record<string, number | null>
+  uncertainty: { low: number; high: number; models: number } | null
+  data_quality: { level: "suficiente" | "limitada"; notes: string[] } | null
 }
 
 export interface ContractQueue {
@@ -136,6 +139,13 @@ export interface Scores {
   positives: number
 }
 
+export interface Interval {
+  low: number
+  high: number
+  rounds: number
+  share_positive: number | null
+}
+
 export interface ModelReport {
   source: Source
   cutoff: string
@@ -144,20 +154,53 @@ export interface ModelReport {
   evaluation_source: string
   selected: { model: string; feature_set: FeatureSet }
   table: { model: string; family: string; feature_set: FeatureSet; development: Scores; test: Scores }[]
-  heuristic: { development: Scores; test: Scores }
+  heuristic: { development: Scores; test: Scores; all: Scores | null }
+  operative: { development: Scores; test: Scores; all: Scores } | null
+  best_payments: string | null
+  diagnostics: { gps_only: { development: Scores; test: Scores } } | null
+  nested: { model: Scores; rule: Scores; cutoffs: number } | null
+  uncertainty: Record<string, Interval | null>
+  calibration: { applied: boolean; brier_before: number | null; brier_after: number | null } | null
+  capacity: { fraction: number; model: number; rule: number; payments: number }[]
+  ablation: { group: string; features: number; development: Scores; test: Scores }[]
+  importance: { feature: string; label: string; group: Factor["group"]; weight: number }[]
+  trend: {
+    cutoff: string
+    contracts: number
+    current: number
+    early_overdue: number
+    in_default: number
+    new_default_rate: number | null
+    expected_new_defaults: number | null
+    observed_new_defaults: number | null
+  }[]
+  early_delay: {
+    rate_late: number
+    rate_current: number
+    relative_risk: number | null
+    interval: { low: number; high: number } | null
+    rows_late: number
+    rows_current: number
+    share_of_rows: number
+    share_of_new_defaults: number
+    weekly: { cutoff: string; rate_late: number | null; rate_current: number | null }[]
+  } | null
+  submission: { rows: number; rows_in_default: number; default_mode: string; historical_persistence: number | null } | null
   weekly: {
     cutoff: string
     period: "desarrollo" | "prueba"
     positives: number
     baseline_recall: number
     advanced_recall: number
+    rule_recall: number | null
+    operative_recall: number | null
   }[]
   gps_comparison: {
     model: string
     family: string
     pagos: { development: Scores; test: Scores; all: Scores }
     pagos_gps: { development: Scores; test: Scores; all: Scores }
-    interval: { low: number; high: number; rounds: number } | null
+    interval: Interval | null
     by_model: { model: string; delta: number }[]
   }
   development_cutoffs: string[]
@@ -170,6 +213,7 @@ export interface ModelReport {
     contracts_with_gps: number
     gps_vehicle_days: number
     gps_queried_days: number
+    training_rows: number | null
   }
   quality: {
     feature: string
@@ -194,6 +238,7 @@ export interface ImpactRequest {
   amount_per_case: number
   effectiveness: number
   cost_per_contact: number
+  capacity?: number | null
 }
 
 export interface Impact {
@@ -208,6 +253,7 @@ export interface Impact {
     protected_amount: number
     cost: number
     net: number
+    break_even_effectiveness: number | null
   }[]
   assumptions: string[]
 }

@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { ArrowRight, Download } from "lucide-react"
 import { Link } from "react-router-dom"
-import { Bar, BarChart, CartesianGrid, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts"
+import { Bar, BarChart, CartesianGrid, LabelList, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts"
 import { CardTitle, PageHeading, ProbabilityBar, ProvenanceNotice, QueryState, RiskBadge, Stat } from "@/components/PageElements"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
@@ -89,6 +89,35 @@ export default function OverviewPage() {
             </Card>
           </div>
 
+          {report?.early_delay && report.trend.length > 0 && (
+            <div className="grid gap-4 xl:grid-cols-[1.4fr_1fr]">
+              <Card className="p-5">
+                <CardTitle title="Cómo cambia la cartera" hint="Contratos por situación en cada corte semanal (hechos observados)" />
+                <div className="h-56">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={report.trend.map((row) => ({ ...row, label: shortDate(row.cutoff) }))}>
+                      <CartesianGrid vertical={false} stroke={chart.grid} />
+                      <XAxis dataKey="label" tickLine={false} fontSize={11} />
+                      <YAxis width={36} tickLine={false} axisLine={false} fontSize={11} />
+                      <Tooltip cursor={{ fill: "#eff3f9" }} />
+                      <Legend iconType="square" wrapperStyle={{ fontSize: 12 }} formatter={(value) => <span className="text-foreground">{value}</span>} />
+                      <Bar isAnimationActive={false} name="Al día" dataKey="current" stackId="a" fill={chart.primary} />
+                      <Bar isAnimationActive={false} name="1–6 días" dataKey="early_overdue" stackId="a" fill={chart.secondary} />
+                      <Bar isAnimationActive={false} name="7+ días" dataKey="in_default" stackId="a" fill={chart.critical} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </Card>
+              <Card className="border-amber-300 p-5">
+                <CardTitle title="Hallazgo para operar distinto" hint="Asociación observada; no demuestra causalidad" />
+                <p className="text-5xl font-bold tracking-tight text-orange-700">{number(report.early_delay.relative_risk ?? 0, 1)}×</p>
+                <p className="mt-2 text-sm">Un contrato con atraso de 1 a 6 días llegó a 7+ días en <strong>{percent(report.early_delay.rate_late)}</strong> de los casos; uno al día, en <strong>{percent(report.early_delay.rate_current)}</strong>.</p>
+                <p className="mt-2 text-sm">Son {percent(report.early_delay.share_of_rows, 0)} de los contratos evaluados y concentran {percent(report.early_delay.share_of_new_defaults, 0)} de los nuevos atrasos: gestionar desde el primer día de atraso, sin esperar al séptimo.</p>
+                {report.early_delay.interval && <p className="mt-2 text-xs text-muted-foreground">Intervalo 95% del riesgo relativo (remuestreo por contrato): {number(report.early_delay.interval.low, 1)}× a {number(report.early_delay.interval.high, 1)}×.</p>}
+              </Card>
+            </div>
+          )}
+
           <div className="grid gap-4 xl:grid-cols-3">
             <Card className="p-5">
               <CardTitle title="Distribución de riesgo" hint="Contratos aún sin mora, por probabilidad" />
@@ -113,12 +142,12 @@ export default function OverviewPage() {
               <Ranking rows={data.actions} empty="Sin gestiones pendientes." />
             </Card>
             <Card className="flex flex-col p-5">
-              <CardTitle title="¿Qué tan bien anticipa?" hint="Recall@20% en cortes de prueba no usados para elegir el modelo" />
+              <CardTitle title="¿Qué tan bien anticipa?" hint="Recall@20% eligiendo el modelo solo con cortes anteriores" />
               {report && chosen ? (
                 <>
-                  <p className="text-5xl font-bold tracking-tight text-primary">{percent(chosen.test.recall_at_20, 0)}</p>
-                  <p className="mt-2 text-sm">de los nuevos atrasos quedaron dentro del 20% marcado, frente a <strong>{percent(report.heuristic.test.recall_at_20, 0)}</strong> de una regla por atraso actual y 20% al azar.</p>
-                  <p className="mt-1 text-xs text-muted-foreground">{chosen.test.positives} atrasos reales en prueba. Mismo modelo sin GPS: {percent(report.gps_comparison.pagos.test.recall_at_20, 0)}; con GPS: {percent(report.gps_comparison.pagos_gps.test.recall_at_20, 0)}.</p>
+                  <p className="text-5xl font-bold tracking-tight text-primary">{percent((report.nested?.model ?? chosen.test).recall_at_20, 0)}</p>
+                  <p className="mt-2 text-sm">de los nuevos atrasos quedaron dentro del 20% marcado, frente a <strong>{percent((report.nested?.rule ?? report.heuristic.test).recall_at_20, 0)}</strong> de una regla por atraso actual y 20% al azar.</p>
+                  <p className="mt-1 text-xs text-muted-foreground">{(report.nested?.model ?? chosen.test).positives} atrasos reales evaluados. Modelo operativo en los 2 últimos cortes: {percent(chosen.test.recall_at_20, 0)} frente a {percent(report.heuristic.test.recall_at_20, 0)} de la regla. Mismo modelo sin GPS: {percent(report.gps_comparison.pagos.all.recall_at_20, 0)}; con GPS: {percent(report.gps_comparison.pagos_gps.all.recall_at_20, 0)}.</p>
                   <Link to="/rendimiento" className="mt-auto pt-3 text-sm font-semibold text-primary hover:underline">Ver validación completa</Link>
                 </>
               ) : <p className="text-sm text-muted-foreground">Sin validación disponible todavía.</p>}

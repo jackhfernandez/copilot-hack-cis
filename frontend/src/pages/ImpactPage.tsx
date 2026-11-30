@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import { useState } from "react"
-import { Bar, BarChart, CartesianGrid, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts"
+import { Bar, BarChart, CartesianGrid, LabelList, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts"
 import { CardTitle, PageHeading, ProvenanceNotice, QueryState, Stat } from "@/components/PageElements"
 import { Card } from "@/components/ui/card"
 import { chart, number, percent, soles } from "@/lib/utils"
@@ -14,7 +14,12 @@ const FIELDS = [
 
 export default function ImpactPage() {
   const [values, setValues] = useState({ amount_per_case: 150, effectiveness: 15, cost_per_contact: 3 })
-  const request = { ...values, effectiveness: values.effectiveness / 100 }
+  const [capacity, setCapacity] = useState<number | null>(null)
+  const portfolio = useQuery({ queryKey: ["portfolio"], queryFn: ({ signal }) => api.portfolio(signal) })
+  const metrics = useQuery({ queryKey: ["metrics"], queryFn: ({ signal }) => api.metrics(signal) })
+  const eligible = portfolio.data ? portfolio.data.total - portfolio.data.in_default : 0
+  const curve = metrics.data?.report?.capacity ?? []
+  const request = { ...values, effectiveness: values.effectiveness / 100, capacity }
   const query = useQuery({
     queryKey: ["impact", request],
     queryFn: ({ signal }) => api.impact(request, signal),
@@ -40,6 +45,17 @@ export default function ImpactPage() {
             <span className="text-xs font-normal text-amber-800">Supuesto editable, no medido</span>
           </label>
         ))}
+        {eligible > 0 && (
+          <label className="text-sm font-semibold md:col-span-3">
+            Capacidad de atención del ciclo (contratos que cobranzas puede gestionar)
+            <span className="mt-2 flex items-center gap-3">
+              <input type="range" className="min-w-0 flex-1" min={1} max={eligible} step={1}
+                value={capacity ?? portfolio.data?.priority_count ?? 1} onChange={(event) => setCapacity(Number(event.target.value))} />
+              <output className="w-14 text-right text-lg tabular-nums">{capacity ?? portfolio.data?.priority_count}</output>
+            </span>
+            <span className="text-xs font-normal text-muted-foreground">Por defecto, el 20% de {eligible} contratos aún prevenibles.</span>
+          </label>
+        )}
       </Card>
       <QueryState pending={query.isPending} error={query.error} retry={() => query.refetch()} />
       {data && ours && rule && (
@@ -47,7 +63,7 @@ export default function ImpactPage() {
           <ProvenanceNotice />
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <Stat label="Nuevos atrasos esperados" value={number(data.expected_new_defaults, 1)} hint="Suma de probabilidades del modelo" />
-            <Stat label="Gestiones del ciclo" value={data.contacts} hint="Top 20% de contratos prevenibles" />
+            <Stat label="Gestiones del ciclo" value={data.contacts} hint="Según la capacidad elegida" />
             <Stat label="Beneficio neto del escenario" value={soles(ours.net)} tone="primary" hint={`${number(ours.avoided, 1)} atrasos evitados bajo tus supuestos`} />
             <Stat label="Frente a la regla por atraso" value={`${ours.net - rule.net >= 0 ? "+" : "−"}${soles(Math.abs(ours.net - rule.net))}`} hint="Misma capacidad de gestión" />
           </div>
@@ -58,7 +74,7 @@ export default function ImpactPage() {
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={data.scenarios} layout="vertical" margin={{ left: 24, right: 72 }}>
                     <CartesianGrid horizontal={false} stroke={chart.grid} />
-                    <XAxis type="number" tickLine={false} fontSize={11} tickFormatter={(value) => soles(Number(value))} />
+                    <XAxis type="number" domain={[(min: number) => Math.min(0, Math.round(min * 1.6)), (max: number) => Math.max(0, Math.round(max))]} tickLine={false} fontSize={11} tickFormatter={(value) => soles(Number(value))} />
                     <YAxis type="category" dataKey="name" width={150} tickLine={false} fontSize={12} />
                     <Tooltip cursor={{ fill: "#eff3f9" }} formatter={(value) => [soles(Number(value)), "Neto"]} />
                     <Bar isAnimationActive={false} dataKey="net" fill={chart.primary} radius={[0, 4, 4, 0]} maxBarSize={30}>
@@ -70,7 +86,7 @@ export default function ImpactPage() {
               <div className="mt-3 overflow-x-auto">
                 <table className="w-full min-w-[520px] text-left text-sm tabular-nums">
                   <thead className="section-label border-b border-border">
-                    <tr>{["Estrategia", "Alcance", "Alcanzados", "Evitados", "Protegido", "Costo"].map((title) => <th key={title} className="px-2 py-2">{title}</th>)}</tr>
+                    <tr>{["Estrategia", "Alcance", "Alcanzados", "Evitados", "Protegido", "Costo", "Efectividad mínima"].map((title) => <th key={title} className="px-2 py-2">{title}</th>)}</tr>
                   </thead>
                   <tbody className="divide-y divide-border">
                     {data.scenarios.map((row) => (
@@ -78,6 +94,7 @@ export default function ImpactPage() {
                         <td className="px-2 py-1.5">{row.name}</td><td className="px-2 py-1.5">{percent(row.recall)}</td>
                         <td className="px-2 py-1.5">{number(row.reached, 1)}</td><td className="px-2 py-1.5">{number(row.avoided, 1)}</td>
                         <td className="px-2 py-1.5">{soles(row.protected_amount)}</td><td className="px-2 py-1.5">{soles(row.cost)}</td>
+                        <td className="px-2 py-1.5">{row.break_even_effectiveness === null ? "n/d" : percent(row.break_even_effectiveness)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -91,6 +108,25 @@ export default function ImpactPage() {
               <p className="mt-3 text-sm"><strong>Siguiente paso:</strong> piloto con grupo de control para medir la efectividad real de cada gestión.</p>
             </Card>
           </div>
+          {curve.length > 0 && (
+            <Card className="p-5">
+              <CardTitle title="¿Cuánto se alcanza según la capacidad?" hint="Validación histórica con selección anidada: porcentaje de nuevos atrasos dentro del grupo atendido" />
+              <div className="h-64">
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart data={curve}>
+                    <CartesianGrid vertical={false} stroke={chart.grid} />
+                    <XAxis dataKey="fraction" tickFormatter={(value) => percent(Number(value), 0)} tickLine={false} fontSize={11} />
+                    <YAxis width={42} domain={[0, 1]} tickFormatter={(value) => percent(Number(value), 0)} tickLine={false} axisLine={false} fontSize={11} />
+                    <Tooltip labelFormatter={(value) => `Atender ${percent(Number(value), 0)}`} formatter={(value) => percent(Number(value))} />
+                    <Legend wrapperStyle={{ fontSize: 12 }} formatter={(value) => <span className="text-foreground">{value}</span>} />
+                    <Line isAnimationActive={false} name="Millennium Copilot" dataKey="model" stroke={chart.primary} strokeWidth={3} />
+                    <Line isAnimationActive={false} name="Regla por atraso" dataKey="rule" stroke={chart.secondary} strokeWidth={2} />
+                    <Line isAnimationActive={false} name="Al azar" dataKey="fraction" stroke={chart.text} strokeDasharray="4 4" />
+                  </LineChart>
+                </ResponsiveContainer>
+              </div>
+            </Card>
+          )}
         </>
       )}
     </div>

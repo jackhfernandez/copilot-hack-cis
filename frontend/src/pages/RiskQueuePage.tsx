@@ -37,7 +37,10 @@ export function RiskQueuePage() {
       <PageHeading title="Bandeja de gestión"
         description="Separa la prevención (aún se puede evitar el atraso) de la mora vigente. Abre un contrato para ver evidencia, guion y registrar tu decisión."
         action={query.data?.has_model && (
-          <Button asChild variant="outline"><a href={api.alertsUrl}><Download aria-hidden /> Exportar alertas</a></Button>
+          <div className="flex flex-wrap gap-2">
+            <Button asChild variant="outline"><a href={api.rankingUrl}><Download aria-hidden /> Ranking top 20%</a></Button>
+            <Button asChild variant="outline"><a href={api.alertsUrl}><Download aria-hidden /> Exportar alertas</a></Button>
+          </div>
         )} />
       <QueryState pending={query.isPending} error={query.error} retry={() => query.refetch()} />
       {query.data && (

@@ -29,12 +29,13 @@ export function ProvenanceNotice() {
   const { data } = useQuery({ queryKey: ["contracts"], queryFn: ({ signal }) => api.contracts(signal) })
   if (!data) return null
   const { source, has_model, label_source, evaluation_source } = data
-  if (source === "real" && label_source === "oficial" && evaluation_source === "oficial") return null
+  const confirmed = evaluation_source === "oficial" || evaluation_source === "plantilla"
+  if (source === "real" && label_source === "oficial" && confirmed) return null
   const demo = source === "simulado"
   const pending = !has_model
     ? "Aún no hay un modelo validado; la prioridad usa solo cuotas vencidas."
     : label_source !== "oficial"
-      ? "Las etiquetas se reconstruyeron desde la planilla; faltan los estados semanales oficiales."
+      ? `Las etiquetas se reconstruyeron desde la planilla; faltan los estados semanales oficiales.${evaluation_source === "plantilla" ? " Se puntúan las filas de la plantilla de Millennium." : ""}`
       : "Falta la tabla de evaluación oficial; las filas puntuadas son provisionales."
   return (
     <div className={cn("flex items-start gap-3 rounded-xl border px-4 py-3 text-sm",

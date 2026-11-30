@@ -115,6 +115,7 @@ export default function ContractPage() {
     enabled: false,
   })
   const contract = query.data
+  const health = useQuery({ queryKey: ["health"], queryFn: ({ signal }) => api.health(signal) })
   const liveEvidence = live.data?.evidence.at(-1)
 
   return (
@@ -142,6 +143,16 @@ export default function ContractPage() {
                   <strong className="block">{contract.alert_reason}</strong>
                   <span className="text-muted-foreground">Cuotas vencidas abiertas: {contract.overdue_installments} · atraso al corte: {contract.days_overdue} d · posición {contract.rank}</span>
                 </p>
+                {(contract.uncertainty || contract.data_quality) && (
+                  <div className="space-y-1 border-t border-border pt-3 text-xs text-muted-foreground sm:col-span-2">
+                    {contract.uncertainty && contract.risk_level !== "en mora" && (
+                      <p><strong className="text-foreground">Incertidumbre:</strong> entre {contract.uncertainty.models} modelos cercanos la probabilidad va de {percent(contract.uncertainty.low)} a {percent(contract.uncertainty.high)} (desacuerdo entre modelos, no un intervalo de confianza).</p>
+                    )}
+                    {contract.data_quality && (
+                      <p><strong className="text-foreground">Calidad de datos {contract.data_quality.level}.</strong> {contract.data_quality.notes.join(" ")}</p>
+                    )}
+                  </div>
+                )}
               </Card>
               <Card className="p-5">
                 <CardTitle title="Por qué" hint="Factores del modelo para este contrato. Son asociaciones (variables relacionadas pueden compensarse), no causas" />
@@ -149,7 +160,7 @@ export default function ContractPage() {
               </Card>
               <Card className="p-5">
                 <CardTitle title="Uso del vehículo" hint="Kilómetros por día con señal, últimas 8 semanas antes del corte"
-                  action={contract.source === "real" && (
+                  action={health.data?.live_gps && (
                     <Button variant="outline" disabled={live.isFetching} onClick={() => live.refetch()}>
                       <Radio aria-hidden /> {live.isFetching ? "Consultando…" : "Consultar cobertura GPS"}
                     </Button>
@@ -182,7 +193,7 @@ export default function ContractPage() {
             <div className="space-y-4">
               <ActionCard key={`accion-${contract.id_contrato}`} contract={contract} />
               <CopilotPanel key={`agente-${id}`} contractId={id}
-                suggestions={["Analiza este contrato", "¿Por qué está en riesgo?", "¿Cómo está su GPS?", "Redacta un mensaje"]} />
+                suggestions={["Analiza este contrato", "¿Por qué está en riesgo?", "¿Qué señales GPS respaldan la alerta?", "¿Qué acción preventiva recomiendas?", "¿Cuáles son las limitaciones?", "Redacta un mensaje"]} />
             </div>
           </div>
         </>

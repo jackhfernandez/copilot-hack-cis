@@ -8,6 +8,8 @@ const TOOLS = [
   ["actividad_gps", "Cobertura y uso, sin ubicaciones"],
   ["explicar_riesgo", "Factores del modelo en lenguaje de negocio"],
   ["accion_recomendada · politica_cobranza", "Gestión permitida y límites"],
+  ["tendencia_cartera", "Cómo cambia la cartera semana a semana"],
+  ["resultado_priorizacion · limitaciones_prediccion", "Alcance del 20% y qué no se puede afirmar"],
   ["rendimiento_modelo · simular_impacto", "Validación y escenario económico"],
 ]
 
@@ -18,7 +20,10 @@ export default function AgentPage() {
         description="Planifica qué consultar, encadena herramientas de solo lectura, cita la evidencia y propone; una persona decide." />
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <CopilotPanel suggestions={[
-          "¿A quién gestiono hoy?",
+          "¿Qué contratos debemos revisar hoy?",
+          "¿Cómo cambia el riesgo de la cartera?",
+          "¿Qué resultado tendría priorizar el 20% de mayor riesgo?",
+          "¿Cuáles son las limitaciones de la predicción?",
           "¿Quiénes están en mora?",
           "¿El GPS aporta al modelo?",
           "¿Qué impacto económico tiene?",
