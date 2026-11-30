@@ -40,3 +40,31 @@ Las cifras reales no se versionan: se generan en `MILLENNIUM_DATA_DIR\salidas\me
 ## Hallazgo sobre atrasos de 1 a 6 días
 
 Se compara la tasa de llegada a 7+ entre contratos al día y con 1–6 días, en cortes semanales, con riesgo relativo y remuestreo por contrato. Es una asociación en parte mecánica (ya están más cerca del umbral); no prueba que una gestión la reduzca. Para eso se necesita un piloto con grupo de control.
+
+## Segunda fase experimental (30 nov 2026)
+
+`python -m ml.experiments` (salida en la carpeta privada). Todo se evaluó **solo en cortes de desarrollo** con una regla fijada antes: ganar al menos 0,01 de puntaje, no empeorar en la mayoría de cortes y ser positivo en 80% de las remuestras por contrato.
+
+| Idea | Resultado |
+| --- | --- |
+| Variables de umbral y calendario (días para llegar a 7, probabilidad histórica de superarlo) | Descartada |
+| Segmento y perfil histórico como variables | Descartada |
+| Modelos separados para «al día» y «1 a 6 días» | Descartada |
+| Modelos de ranking (YetiRank, LambdaRank, pairwise) y mezcla de posiciones | Descartada |
+| Combinación CatBoost + LightGBM + XGBoost | Descartada |
+| Anomalías GPS frente al historial propio, cambios alrededor del vencimiento, tendencias, rachas, recuperación y volatilidad | Descartada |
+| Interacciones pagos × GPS y todo el GPS junto | Descartada |
+| Búsqueda de hiperparámetros con el mismo presupuesto para las variables nuevas (3 familias × 2 conjuntos) | Descartada |
+
+Ningún candidato fue aceptado, así que no se midió ninguno en los cortes de prueba y el modelo no cambió. La meta de superar 80% de Recall@20% no tiene respaldo en estos datos. Además, repetir el modelo de referencia cambiando solo un parámetro de aleatoriedad baja su resultado de desarrollo varios puntos: parte de su ventaja en desarrollo es suerte de la selección.
+
+## GPS: por qué no mejora
+
+- No es un problema de cobertura: casi todas las filas tienen señal casi completa.
+- No se encontró un segmento definido de antemano (al día, 1–6 días, historial corto o largo, cobertura completa o incompleta) donde mejore de forma consistente en desarrollo. Las diferencias son de pocos casos.
+- El GPS solo anticipa poco; su información se solapa con la de pagos y hay pocas semanas.
+- Usos que sí se implementan: detectar falta de señal (revisión técnica), dar contexto a la gestión y orientar un contacto de apoyo. Que ese contacto reduzca atrasos es una **hipótesis** sin medir.
+
+## Denominador del 20%
+
+La regla oficial no dice si el 20% se calcula sobre contratos prevenibles o sobre toda la cartera. Se configura en `politica.json` (`evaluacion.denominador`) y la vista Rendimiento muestra ambas cifras. La segunda es mayor porque atiende a más contratos, no porque el modelo sea mejor.
