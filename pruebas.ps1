@@ -3,7 +3,7 @@
 Initialize-Entorno
 Push-Location (Join-Path $root "backend")
 try {
-    & $python -m ruff check .; Assert-Success "ruff"
+    & $python -m ruff check . ..\entregables; Assert-Success "ruff"
     & $python -m pytest -q -p no:warnings; Assert-Success "pytest"
 }
 finally { Pop-Location }

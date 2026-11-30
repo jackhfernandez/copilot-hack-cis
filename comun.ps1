@@ -3,6 +3,7 @@ $ErrorActionPreference = "Stop"
 $root = $PSScriptRoot
 $python = Join-Path $root "backend\.venv\Scripts\python.exe"
 $env:PYTHONUTF8 = "1"
+$env:OMP_NUM_THREADS = [string][Math]::Max(1, [Environment]::ProcessorCount / 2)
 
 function Assert-Success([string] $step) {
     if ($LASTEXITCODE -ne 0) { throw "Fallo: $step" }

@@ -62,6 +62,8 @@ $RECYCLE.BIN/
 
 # Datos del reto fuera de las carpetas habituales: GPS, resultados y modelos
 millennium-privado/
+lotes/
+reproduccion/
 gps_cache/
 gps_sintetico/
 salidas/

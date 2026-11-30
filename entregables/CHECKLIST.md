@@ -7,9 +7,10 @@ Los commits fuera de plazo no valen. Se entrega en la página «Mi equipo».
 - [ ] Preguntar a Millennium: definición de `estados_semanales` y tabla `evaluacion`.
 - [ ] Preguntar a Millennium: qué probabilidad deben llevar los contratos ya en 7+ días.
 - [ ] Preguntar a Millennium: ¿la columna es `codigo_cliente` (plantilla) o `id_contrato` (bases)?
+- [ ] Preguntar a Millennium: ¿el 20% se calcula sobre contratos prevenibles o sobre todas las filas?
 - [ ] Aplicar el cambio de regla de negocio anunciado (en `backend/config/politica.json`) y reentrenar.
 - [ ] `.\entrenar.ps1` sin errores y `.\datos.ps1 validar-csv` válido.
-- [ ] `.\pruebas.ps1` en verde.
+- [ ] `.\pruebas.ps1` en verde y, con la demo en marcha, `entregables\e2e.py` sin fallos.
 - [ ] `.\revisar-privacidad.ps1` sin hallazgos.
 - [ ] Revisar el PDF (máximo 7 láminas) y decidir con el equipo si las cifras agregadas pueden mostrarse.
 - [ ] Ver el video completo (máximo 60 s).

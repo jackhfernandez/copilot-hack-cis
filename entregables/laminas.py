@@ -65,7 +65,16 @@ def picture(folder: Path, name: str) -> str:
     return f'<img src="data:image/png;base64,{data}">'
 
 
-def build(m: dict, shots: Path) -> str:
+def build(m: dict, shots: Path, extra: Path) -> str:
+    tested = json.loads((extra / "experimentos.json").read_text(encoding="utf-8"))
+    experiments = len(tested["results"]) - 1 + len(tested["tuned"]["results"])
+    if tested["accepted"] or any(r["accepted"] for r in tested["tuned"]["results"]):
+        raise SystemExit("Hay experimentos aceptados: actualiza el texto de las láminas.")
+    reports = json.loads((extra / "agente_evaluacion.json").read_text(encoding="utf-8"))
+    agent = next(r for r in reports if r["engine"].startswith("qwen3"))
+    by_name = {row["strategy"]: row for row in m["denominators"]}
+    everyone = by_name["modelo (selección anidada)"]
+    everyone_rule = by_name["regla (selección anidada)"]
     early, nested, ops = m["early_delay"], m["nested"], m["operative"]
     rule, gps, trend = m["heuristic"], m["gps_comparison"], m["trend"][-1]
     gap = m["uncertainty"]["nested_vs_rule"]
@@ -116,14 +125,16 @@ gestión de mora, no una alerta</p></div></div>
 <p style="margin-top:30px">Usuario: el gestor de cobranzas. Necesita saber <b>a quién</b>,
 <b>por qué</b> y <b>qué hacer hoy</b>, con una capacidad limitada.</p></section>""",
         f"""<section><div class="eyebrow">2 · Solución</div>
-<h1>Millennium Copilot: de la señal a una gestión que una persona aprueba</h1>
+<h1>Millennium Copilot: de los datos a una gestión que una persona aprueba</h1>
 <div class="grid two" style="grid-template-columns:1.35fr 1fr">
-<div>{picture(shots, '01.png')}<p class="note">Captura de la demostración con datos sintéticos.</p></div>
-<div><ul><li><b>Ordena</b> la cartera por riesgo de nuevo atraso y separa la mora vigente.</li>
-<li><b>Explica</b> cada alerta en lenguaje de cobranzas, con evidencia, incertidumbre y calidad
-de datos.</li><li><b>Recomienda</b> una acción preventiva con canal, plazo y guion.</li>
+<div>{picture(shots, '05.png')}<p class="note">Plan de cobranza · demostración
+con datos sintéticos.</p></div>
+<div><ul><li><b>Predice sobre datos nuevos</b>: un contrato o un archivo, con validación, vista
+previa y confirmación. Sin reentrenar y sin inventar lo que falta.</li>
+<li><b>Planifica</b> según la capacidad del equipo: 1–6 días, preventivo, mora y revisión
+técnica.</li><li><b>Explica</b> cada caso con evidencia, incertidumbre y calidad de datos.</li>
 <li><b>Registra</b> la decisión humana. No contacta, no sanciona, no bloquea.</li>
-<li><b>Exporta</b> el CSV oficial, el ranking del 20% y las alertas.</li></ul></div></div>
+<li><b>Exporta</b> CSV oficial, ranking, alertas e informe ejecutivo.</li></ul></div></div>
 </section>""",
         f"""<section><div class="eyebrow">3 · Datos y metodología</div>
 <h1>Solo información anterior al corte, validada hacia adelante</h1>
@@ -144,7 +155,9 @@ ignición.</li></ul></div>
 atrasos.</li><li>{provisional}.</li></ul></div></div>
 <p class="note" style="margin-top:20px">Candidatos: regresión logística, Random Forest, Extra
 Trees, HistGradientBoosting, CatBoost, LightGBM, XGBoost y ensamble; Optuna solo sobre cortes de
-desarrollo. Entrenamiento local en CPU.</p></section>""",
+desarrollo. Segunda ronda: especialistas por segmento, ranking directo, anomalías GPS e
+interacciones; {experiments} configuraciones nuevas, ninguna superó la regla de aceptación.
+Entrenamiento local en CPU.</p></section>""",
         f"""<section><div class="eyebrow">4 · Resultados comparativos</div>
 <h1>Del 20% marcado, {pct(nested['model']['recall_at_20'], 0)} de los nuevos atrasos quedó dentro
 (regla simple: {pct(nested['rule']['recall_at_20'], 0)})</h1>
@@ -165,18 +178,22 @@ optimizar.</p></div>
 {pp(gps['pagos_gps']['all']['recall_at_20'] - gps['pagos']['all']['recall_at_20'])}
 (IC 95% {pp(delta['low'])} a {pp(delta['high'])}).</p></div></div>
 <p class="note" style="margin-top:10px">*Los cortes de prueba ya se habían examinado: no son una
-evaluación final independiente. Selección hecha en desarrollo.</p></section>""",
+evaluación final independiente. El 20% se calcula sobre contratos prevenibles; si la regla oficial
+usa toda la cartera, el cupo crece y el modelo (selección anidada) alcanzaría
+{pct(everyone['all_contracts'], 0)} frente a {pct(everyone_rule['all_contracts'], 0)} de la
+regla.</p></section>""",
         f"""<section><div class="eyebrow">5 · Agente de IA</div>
-<h1>Un agente que consulta herramientas, cita evidencia y respeta límites</h1>
+<h1>Un asistente de cobranza con herramientas, evidencia y límites</h1>
 <div class="grid two" style="grid-template-columns:1.35fr 1fr">
-<div>{picture(shots, '05.png')}<p class="note">Demostración con datos sintéticos.</p></div>
-<div><ul><li>13 herramientas de solo lectura: cartera, prioridades, pagos, GPS, factores,
-tendencia, priorización del 20%, limitaciones, impacto y política.</li>
-<li>Responde: a quién revisar hoy, por qué, qué señales GPS respaldan la alerta, cómo cambia el
-riesgo y qué no se puede afirmar.</li><li>Funciona sin LLM (planificador determinista); con
-Ollama local, el modelo decide herramientas y se descarta si no cita evidencia o propone algo
-prohibido.</li><li>Rechaza sanciones y bloqueos. Ningún dato sale del equipo.</li></ul></div>
-</div></section>""",
+<div>{picture(shots, '07.png')}<p class="note">Demostración con datos sintéticos.</p></div>
+<div><ul><li><b>18 herramientas</b> de solo lectura: priorizar, planificar por capacidad,
+comparar contratos y escenarios, explicar, detectar datos insuficientes, informar.</li>
+<li><b>Modelo local</b> ({agent['engine']}) que elige herramientas: en {agent['cases']} casos de
+prueba redactó {agent['answered_by_model']}; en el resto actuaron reglas, indicándolo.</li>
+<li><b>Cifras verificadas</b>: se descarta la respuesta con números que no salen de las
+herramientas. Un modelo pequeño aún puede interpretarlas mal: la evidencia queda a la vista.</li>
+<li>Rechaza sanciones, datos personales y preguntas fuera de alcance. Nada sale del
+equipo.</li></ul></div></div></section>""",
         f"""<section><div class="eyebrow">6 · Impacto y viabilidad</div>
 <h1>Actuar desde el primer día de atraso: {early['relative_risk']:.0f} veces más riesgo</h1>
 <div class="grid three">
@@ -196,9 +213,10 @@ capacidad limitada.</p><h3 style="margin-top:14px">Valor
 (supuestos editables)</h3><p>neto = alcanzados × efectividad × monto − gestiones × costo. La
 app calcula la efectividad mínima para recuperar el costo.</p></div>
 <div class="card"><h3>Viabilidad</h3><ul><li>CPU de una laptop; sin APIs de pago ni
-nube.</li><li>Reentrenamiento semanal con un comando.</li><li>Piloto de 6–8 semanas con grupo
-de control para medir la efectividad real.</li><li>Antes de producción: estados semanales
-oficiales, autenticación y monitoreo.</li></ul></div></div></section>""",
+nube.</li><li>Carga semanal de archivos y predicción sin reentrenar; reentrenamiento con un
+comando.</li><li>Piloto de 6 semanas con asignación al azar para medir atrasos evitados.</li>
+<li>Antes de producción: estados semanales oficiales, autenticación, base de datos y
+monitoreo.</li></ul></div></div></section>""",
         f"""<section class="dark"><div class="eyebrow">7 · Diferenciación y cierre</div>
 <h1>No es un tablero con chat: es una cola de trabajo verificable</h1>
 <div class="grid two" style="margin-top:10px">
@@ -235,7 +253,8 @@ def main() -> None:
     metrics = json.loads(Path(arguments.metricas).read_text(encoding="utf-8"))
     output = Path(arguments.salida)
     output.parent.mkdir(parents=True, exist_ok=True)
-    document = build(metrics, Path(arguments.capturas))
+    extra = Path(arguments.metricas).parent
+    document = build(metrics, Path(arguments.capturas), extra)
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(channel="msedge", headless=True)
         page = browser.new_page(viewport={"width": 1280, "height": 720})
