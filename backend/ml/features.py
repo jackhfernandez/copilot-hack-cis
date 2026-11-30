@@ -9,7 +9,7 @@ import pandas as pd
 
 from ml.preprocessing import SNAPSHOT_KEY, BusinessRules
 
-PAYMENT_FEATURES = [
+PAYMENT_BASE = [
     "dias_atraso_actual",
     "cuotas_abiertas",
     "cuotas_vencidas",
@@ -25,7 +25,17 @@ PAYMENT_FEATURES = [
     "racha_puntual",
     "episodios_atraso",
 ]
-GPS_FEATURES = [
+PAYMENT_NEW = [
+    "dias_desde_ultimo_vencimiento",
+    "atraso_ultima_cuota",
+    "atraso_medio_ult3",
+    "tasa_atraso_3d_56d",
+    "atraso_desviacion",
+    "pagos_adelantados",
+    "cuotas_con_pago_parcial",
+    "tasa_pago_puntual",
+]
+GPS_BASE = [
     "cobertura_7d",
     "cobertura_28d",
     "dias_sin_reporte",
@@ -40,12 +50,35 @@ GPS_FEATURES = [
     "excesos_100km_28d",
     "bruscos_100km_28d",
 ]
+GPS_NEW = [
+    "km_dia_14d",
+    "cambio_km_14d",
+    "dias_con_movimiento_28d",
+    "horas_activas_28d",
+    "km_z_historial",
+    "km_variabilidad_28d",
+    "cambio_cobertura",
+    "dias_bajo_uso_7d",
+    "huecos_28d",
+    "km_relativo_flota",
+    "atraso_x_caida_km",
+]
+PAYMENT_FEATURES = PAYMENT_BASE + PAYMENT_NEW
+GPS_FEATURES = GPS_BASE + GPS_NEW
 
 
 def payment_features(history: dict, cutoff: np.datetime64, rules: BusinessRules) -> dict:
     day = np.timedelta64(1, "D")
     due, done, valid = history["due"], history["done"], history["valid"]
+    # Una refinanciación solo se conoce cuando la cuota siguiente ya fue pagada antes del corte:
+    # usar la marca final de la planilla en cortes anteriores filtraría información futura.
+    reveal = history.get("reveal")
+    if reveal is not None:
+        valid = valid | ~(reveal < cutoff)
+    first = history.get("first")
+    ahead = valid & (due >= cutoff) & (done < cutoff)
     past = valid & (due < cutoff)
+    partial = 0 if first is None else int((past & (first < cutoff) & ~(done < cutoff)).sum())
     due, done = due[past], done[past]
     # Un pago posterior al corte todavía no se conoce: la cuota se ve abierta.
     paid = done < cutoff
@@ -68,6 +101,14 @@ def payment_features(history: dict, cutoff: np.datetime64, rules: BusinessRules)
         streak += 1
     severe = delay >= rules.delay_days
     return {
+        "dias_desde_ultimo_vencimiento": float(age.min()) if age.size else np.nan,
+        "atraso_ultima_cuota": float(delay[-1]) if delay.size else np.nan,
+        "atraso_medio_ult3": mean(delay[-3:]),
+        "tasa_atraso_3d_56d": mean(delay[eight] >= 3),
+        "atraso_desviacion": float(delay[eight].std()) if eight.sum() > 1 else np.nan,
+        "pagos_adelantados": float(ahead.sum()),
+        "cuotas_con_pago_parcial": float(partial),
+        "tasa_pago_puntual": mean(paid & ~late),
         "dias_atraso_actual": float(delay[open_rows].max()) if open_rows.any() else 0.0,
         "cuotas_abiertas": float(open_rows.sum()),
         "cuotas_vencidas": float(due.size),
@@ -98,6 +139,7 @@ def gps_features(
     day = np.timedelta64(1, "D")
     start = cutoff - rules.lookback_days * day
     week = cutoff - 7 * day
+    fortnight = cutoff - 14 * day
     queried = queried[(queried >= start) & (queried < cutoff)]
     if not queried.size:
         return values
@@ -114,6 +156,11 @@ def gps_features(
     values["dias_sin_reporte"] = (
         float((cutoff - dates.max()) / day) - 1 if dates.size else float(rules.lookback_days)
     )
+    if queried_week:
+        values["cambio_cobertura"] = values["cobertura_7d"] - values["cobertura_28d"]
+    # Huecos: tramos de días consultados sin ningún reporte dentro de la ventana.
+    silent = ~np.isin(np.sort(queried), dates)
+    values["huecos_28d"] = float((silent & ~np.r_[False, silent[:-1]]).sum())
     if not len(observed):
         return values
     recent = observed[recent_mask]
@@ -127,6 +174,27 @@ def gps_features(
         return (now - then) / (then + 1e-9) if then > 0 else np.nan
 
     km = float(observed.km.sum())
+    km14 = per_day(observed[dates >= fortnight], "km")
+    older = per_day(observed[dates < fortnight], "km")
+    mean_km = per_day(observed, "km")
+    values.update(
+        km_dia_14d=km14,
+        cambio_km_14d=(km14 - older) / older if older > 0 else np.nan,
+        dias_con_movimiento_28d=per_day(observed, "movimiento"),
+        horas_activas_28d=per_day(observed, "horas_activas"),
+        km_variabilidad_28d=(
+            float(observed.km.astype(float).std()) / mean_km
+            if len(observed) > 1 and mean_km > 0
+            else np.nan
+        ),
+    )
+    # Cambio frente al historial propio: todo lo anterior a la última semana.
+    own = activity[activity.fecha < week].km.astype(float)
+    if len(own) >= 7 and len(recent):
+        spread = float(own.std())
+        values["km_z_historial"] = (per_day(recent, "km") - float(own.mean())) / (spread + 5.0)
+        low = 0.2 * float(own.median())
+        values["dias_bajo_uso_7d"] = float((recent.km.astype(float) < low).mean())
     values.update(
         km_dia_7d=per_day(recent, "km"),
         km_dia_28d=per_day(observed, "km"),
@@ -145,6 +213,15 @@ def gps_features(
     return values
 
 
+def refinance_reveal(group: pd.DataFrame) -> np.ndarray:
+    """Para cada cuota refinanciada, primera fecha de pago de la cuota siguiente."""
+    columns = [c for c in ("primer_pago", "completada") if c in group]
+    paid = group[columns].min(axis=1).to_numpy(dtype="datetime64[ns]")
+    none = np.datetime64("NaT", "ns")
+    following = np.r_[paid[1:], np.array([none])]
+    return np.where(group.refinanciada.to_numpy(dtype=bool), following, none)
+
+
 def build_features(
     snapshots: pd.DataFrame,
     installments: pd.DataFrame,
@@ -159,6 +236,10 @@ def build_features(
             "due": group.vencimiento.to_numpy(dtype="datetime64[ns]"),
             "done": group.completada.to_numpy(dtype="datetime64[ns]"),
             "valid": ~group.refinanciada.to_numpy(dtype=bool),
+            "reveal": refinance_reveal(group),
+            "first": group.primer_pago.to_numpy(dtype="datetime64[ns]")
+            if "primer_pago" in group
+            else None,
         }
         for contract, group in installments.sort_values("vencimiento").groupby("id_contrato")
     }
@@ -184,11 +265,17 @@ def build_features(
                 rules,
             )
         )
-    return pd.DataFrame(
+    result = pd.DataFrame(
         records,
         index=pd.MultiIndex.from_frame(snapshots),
         columns=PAYMENT_FEATURES + GPS_FEATURES,
     ).astype(float)
+    # Comparación entre vehículos del mismo corte: solo usa datos anteriores a ese corte.
+    fleet = result.km_dia_7d.groupby(level="fecha_corte").transform("median")
+    result["km_relativo_flota"] = result.km_dia_7d / fleet.where(fleet > 0)
+    drop = (-result.cambio_km).clip(lower=0, upper=1)
+    result["atraso_x_caida_km"] = result.dias_atraso_actual * drop
+    return result
 
 
 def quality_report(features: pd.DataFrame, target: pd.Series | None = None) -> list[dict]:

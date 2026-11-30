@@ -52,7 +52,7 @@ def test_inspection_reports_failures_without_data_values(
 ):
     path = tmp_path / "millennium-cuotas-y-pagos-1nov.xlsx"
     make_workbook(path, [("CLI00001", "ABCDEF0001", 1, CUTOFF, "dato-privado", None)])
-    monkeypatch.setenv("MILLENNIUM_PRIVATE_DIR", str(tmp_path))
+    monkeypatch.setenv("MILLENNIUM_DATA_DIR", str(tmp_path))
     monkeypatch.delenv("MILLENNIUM_WORKBOOK_PATH", raising=False)
     with pytest.raises(SystemExit) as raised:
         main(["inspeccionar"])

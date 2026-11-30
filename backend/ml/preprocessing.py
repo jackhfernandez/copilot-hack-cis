@@ -65,7 +65,8 @@ def build_target(
         future = history[(history.index > cutoff) & (history.index <= end)]
         expected = pd.date_range(cutoff + timedelta(days=7), end, freq="7D")
         observed = future.reindex(expected)
-        if future.ge(rules.delay_days).any():
+        # El atraso se mide una vez por semana: estados intermedios no cambian la etiqueta.
+        if observed.ge(rules.delay_days).any():
             labels.append(1)
         elif len(expected) and observed.notna().all():
             labels.append(0)

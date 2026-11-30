@@ -3,7 +3,7 @@
 import json
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
@@ -17,12 +17,31 @@ from ml.data import (
     weekly_cutoffs,
 )
 from ml.evaluate import priority_size
-from ml.features import GPS_FEATURES, build_features, quality_report
+from ml.features import (
+    GPS_BASE,
+    GPS_FEATURES,
+    GPS_NEW,
+    PAYMENT_BASE,
+    PAYMENT_NEW,
+    build_features,
+    quality_report,
+)
 from ml.gps import load_cache
+from ml.models import CANDIDATES, Calibrated, candidate
 from ml.policy import business_rules, load_policy, recommend
 from ml.predict import EXPLANATIONS, contributions, evaluation_csv, factors
-from ml.preprocessing import SNAPSHOT_KEY, build_target
-from ml.train import FEATURE_SETS, compare_models, fit
+from ml.preprocessing import SNAPSHOT_KEY, BusinessRules, build_target
+from ml.submission import TEMPLATE_NAME, read_template, submission_text, write_submission
+from ml.train import (
+    FEATURE_SETS,
+    compare_models,
+    fit,
+    folds,
+    merit,
+    out_of_time,
+    score_metrics,
+)
+from ml.validation import early_delay_finding
 
 SERIES_DAYS = 56
 
@@ -79,7 +98,10 @@ def _findings(quality: list[dict], target: pd.Series, features: pd.DataFrame, ru
     gps = [
         row
         for row in quality
-        if row["group"] == "gps" and row.get("standardized_difference") is not None
+        if row["group"] == "gps"
+        # La interacción con el atraso no es una señal de uso del vehículo por sí sola.
+        and row["feature"] != "atraso_x_caida_km"
+        and row.get("standardized_difference") is not None
     ]
     if gps:
         top = max(gps, key=lambda row: abs(row["standardized_difference"]))
@@ -129,27 +151,40 @@ def _series(activity: pd.DataFrame, queried: pd.DataFrame, contract: str, cutoff
     return rows
 
 
-def run_pipeline(
+@dataclass
+class Dataset:
+    installments: pd.DataFrame
+    activity: pd.DataFrame
+    queried: pd.DataFrame
+    features: pd.DataFrame
+    target: pd.Series
+    weekly: pd.DatetimeIndex
+    states: pd.DataFrame
+    label_source: str
+    rules: BusinessRules
+    contracts: list[str]
+
+
+def prepare_dataset(
     installments: pd.DataFrame,
     cache: Path,
-    output: Path,
     *,
     cutoff: date,
-    source: str,
     official: Path | None = None,
     allow_derived: bool = False,
     policy: dict | None = None,
-    candidates: list | None = None,
     telemetry: tuple[pd.DataFrame, pd.DataFrame] | None = None,
     log: Callable[[str], None] = print,
-) -> dict:
+) -> Dataset:
+    """Cortes históricos, variables y etiquetas usando solo información previa al corte."""
     policy = policy or load_policy()
     rules = business_rules(policy)
-    training = policy["entrenamiento"]
-    start = date.fromisoformat(training["inicio_gps"])
+    start = date.fromisoformat(policy["entrenamiento"]["inicio_gps"])
     # Nada posterior al corte entra al proceso: los pagos desde ese día se desconocen.
     installments = installments.copy()
-    installments.loc[installments.completada >= pd.Timestamp(cutoff), "completada"] = pd.NaT
+    for column in ("completada", "primer_pago"):
+        if column in installments:
+            installments.loc[installments[column] >= pd.Timestamp(cutoff), column] = pd.NaT
 
     log("Integrando telemetría en actividad diaria")
     contracts = sorted(installments.id_contrato.unique())
@@ -158,19 +193,20 @@ def run_pipeline(
     activity = activity[activity.fecha < pd.Timestamp(cutoff)]
     queried = queried[queried.fecha < pd.Timestamp(cutoff)]
 
+    horizon = timedelta(days=rules.horizon_days)
     historical = [
         day
         for day in weekly_cutoffs(start + timedelta(days=6), cutoff)
-        if day + timedelta(days=rules.horizon_days) <= cutoff
+        if day + horizon <= cutoff
+    ]
+    # Cortes diarios intermedios: solo amplían el ajuste, nunca la evaluación.
+    daily = [
+        day
+        for day in weekly_cutoffs(start + timedelta(days=4), cutoff, step=1)
+        if day + horizon <= cutoff
     ]
     states, label_source = _label_states(
-        installments,
-        historical,
-        cutoff,
-        rules.horizon_days,
-        official,
-        policy,
-        allow_derived,
+        installments, daily, cutoff, rules.horizon_days, official, policy, allow_derived
     )
     if label_source == "oficial":
         dates = pd.to_datetime(states.fecha_estado).dt.normalize()
@@ -180,14 +216,15 @@ def run_pipeline(
             day.date()
             for day in dates.unique()
             if day.date() >= start + timedelta(days=6)
-            and day.date() + timedelta(days=rules.horizon_days) <= min(cutoff, observed_until)
+            and day.date() + horizon <= min(cutoff, observed_until)
         )
+        daily = historical
     if not historical:
         raise MissingLabels("No hay cortes históricos con horizonte completo para entrenar.")
 
     bounds = installments.groupby("id_contrato").vencimiento.agg(["min", "max"])
     snapshots = []
-    for day in historical:
+    for day in sorted(set(daily) | set(historical)):
         moment = pd.Timestamp(day)
         started = bounds["min"] < moment
         # Contratos vigentes: con cuota próxima o aún abierta al corte.
@@ -203,18 +240,172 @@ def run_pipeline(
     snapshots = pd.DataFrame(snapshots, columns=SNAPSHOT_KEY)
     snapshots["fecha_corte"] = pd.to_datetime(snapshots.fecha_corte)
 
-    log(f"Construyendo variables para {len(snapshots)} cortes históricos")
+    log(f"Construyendo variables para {len(snapshots)} cortes (semanales y diarios)")
     features = build_features(snapshots, installments, activity, queried, rules)
-    states = states.assign(fecha_estado=pd.to_datetime(states.fecha_estado, utc=True))
-    target = build_target(snapshots, states, rules)
+    stamped = states.assign(fecha_estado=pd.to_datetime(states.fecha_estado, utc=True))
+    target = build_target(snapshots, stamped, rules)
     target.index = features.index
+    weekly = pd.DatetimeIndex([pd.Timestamp(day) for day in historical])
+    return Dataset(
+        installments,
+        activity,
+        queried,
+        features,
+        target,
+        weekly,
+        states,
+        label_source,
+        rules,
+        contracts,
+    )
+
+
+def optimized_candidates(output: Path) -> list:
+    """Candidatos hallados por `ml.optimize` (si existen en la carpeta de resultados)."""
+    path = output / "optimizacion.json"
+    if not path.is_file():
+        return []
+    studies = json.loads(path.read_text(encoding="utf-8")).get("studies", {})
+    return [
+        candidate(f"optuna_{key}", item["family"], item["params"], item["daily"])
+        for key, item in sorted(studies.items())
+    ]
+
+
+ABLATIONS = {
+    "sin variables nuevas de pagos": PAYMENT_NEW,
+    "sin historial base de pagos": PAYMENT_BASE,
+    "sin GPS base": GPS_BASE,
+    "sin GPS nuevas": GPS_NEW,
+    "sin señal y cobertura": [
+        "cobertura_7d",
+        "cobertura_28d",
+        "dias_sin_reporte",
+        "cambio_cobertura",
+        "huecos_28d",
+    ],
+}
+
+
+def _ablation(candidate_, data: Dataset, training: pd.Series, comparison: dict) -> list[dict]:
+    splits = folds(training.index, training, data.rules, data.weekly)
+    starts = comparison["test_cutoffs"][0]
+    periods = {
+        "development": [s for s in splits if str(s[1][0][1].date()) < starts],
+        "test": [s for s in splits if str(s[1][0][1].date()) >= starts],
+    }
+    rows = []
+    for name, removed in {"todas las variables": [], **ABLATIONS}.items():
+        columns = [c for c in FEATURE_SETS["pagos_gps"] if c not in removed]
+        row = {"group": name, "features": len(columns)}
+        for period, chosen in periods.items():
+            scored = out_of_time(
+                candidate_, data.features, training, chosen, columns, data.weekly
+            )
+            row[period] = score_metrics(scored, data.rules)
+        rows.append(row)
+    return rows
+
+
+def _trend(data: Dataset, cutoff: date, current: pd.DataFrame, expected: float) -> list[dict]:
+    """Evolución semanal de la cartera con hechos observables en cada corte."""
+    rules = data.rules
+    rows = []
+    for moment in data.weekly.append(pd.DatetimeIndex([pd.Timestamp(cutoff)])).unique():
+        is_now = moment == pd.Timestamp(cutoff)
+        if is_now:
+            late = current.dias_atraso_actual
+            labels = pd.Series(dtype=float)
+        else:
+            frame = data.features.xs(moment, level="fecha_corte", drop_level=False)
+            late = frame.dias_atraso_actual
+            labels = data.target.reindex(frame.index).dropna()
+        rows.append(
+            {
+                "cutoff": moment.date().isoformat(),
+                "contracts": int(len(late)),
+                "current": int((late == 0).sum()),
+                "early_overdue": int(((late > 0) & (late < rules.delay_days)).sum()),
+                "in_default": int((late >= rules.delay_days).sum()),
+                "new_default_rate": None if labels.empty else float(labels.astype(int).mean()),
+                "expected_new_defaults": round(expected, 1) if is_now else None,
+                "observed_new_defaults": None if labels.empty else int(labels.sum()),
+            }
+        )
+    return rows
+
+
+def _persistence(data: Dataset) -> float | None:
+    """Fracción histórica de contratos ya morosos que seguían en 7+ días dentro del horizonte."""
+    states = data.states.assign(fecha_estado=pd.to_datetime(data.states.fecha_estado))
+    table = states.pivot_table(index="id_contrato", columns="fecha_estado", values="dias_atraso")
+    hits = total = 0
+    for moment in data.weekly:
+        steps = range(7, data.rules.horizon_days + 1, 7)
+        later = [moment + pd.Timedelta(days=step) for step in steps]
+        if moment not in table or any(day not in table for day in later):
+            continue
+        late = table[moment] >= data.rules.delay_days
+        still = (table.loc[late, later] >= data.rules.delay_days).any(axis=1)
+        hits += int(still.sum())
+        total += int(late.sum())
+    return hits / total if total else None
+
+
+def _quality_of(row: pd.Series, gps_state: str) -> dict:
+    notes = []
+    if gps_state != "observada":
+        notes.append("Sin reportes GPS recientes: la estimación se apoya en pagos.")
+    elif row.cobertura_28d < 0.8:
+        notes.append(f"Cobertura GPS parcial ({row.cobertura_28d:.0%} de los días consultados).")
+    if row.cuotas_vencidas < 4:
+        notes.append("Historial de pagos corto (menos de 4 cuotas vencidas).")
+    return {"level": "limitada" if notes else "suficiente", "notes": notes}
+
+
+def run_pipeline(
+    installments: pd.DataFrame,
+    cache: Path,
+    output: Path,
+    *,
+    cutoff: date,
+    source: str,
+    official: Path | None = None,
+    allow_derived: bool = False,
+    policy: dict | None = None,
+    candidates: list | None = None,
+    telemetry: tuple[pd.DataFrame, pd.DataFrame] | None = None,
+    log: Callable[[str], None] = print,
+) -> dict:
+    policy = policy or load_policy()
+    data = prepare_dataset(
+        installments,
+        cache,
+        cutoff=cutoff,
+        official=official,
+        allow_derived=allow_derived,
+        policy=policy,
+        telemetry=telemetry,
+        log=log,
+    )
+    rules, contracts = data.rules, data.contracts
+    installments, activity, queried = data.installments, data.activity, data.queried
+    features, target, label_source = data.features, data.target, data.label_source
     if target.dropna().nunique() != 2:
         raise MissingLabels("Las etiquetas no contienen ambos resultados; no se puede entrenar.")
 
     evaluation_path = find_official_table(official, "evaluacion")
+    template = None
+    if official is not None and (official / TEMPLATE_NAME).is_file():
+        template = official / TEMPLATE_NAME
+    template_map = policy["tablas_oficiales"]["plantilla"]
+    raw = None
     if evaluation_path is not None:
         evaluation = read_official_table(evaluation_path, policy["tablas_oficiales"]["evaluacion"])
         evaluation_source = "oficial"
+    elif template is not None:
+        raw, evaluation = read_template(template, template_map)
+        evaluation_source = "plantilla"
     else:
         evaluation = pd.DataFrame({"id_contrato": contracts, "fecha_corte": cutoff.isoformat()})
         evaluation_source = "provisional"
@@ -226,22 +417,41 @@ def run_pipeline(
         # Ninguna etiqueta de ajuste puede alcanzar el primer corte que se evalúa.
         limit = keys.fecha_corte.min() - pd.Timedelta(days=rules.horizon_days)
         target = target.where(target.index.get_level_values("fecha_corte") < limit)
+        data.weekly = data.weekly[data.weekly < limit]
         if target.dropna().nunique() != 2:
             raise MissingLabels(
                 "No hay etiquetas anteriores a los cortes de evaluación (con su horizonte)."
             )
-    positives = int(target.sum())
-    log(f"Filas etiquetadas utilizables: {int(target.notna().sum())}; positivos: {positives}")
-    quality = quality_report(features, target)
-    arguments = {} if candidates is None else {"candidates": candidates}
-    comparison = compare_models(
-        features, target, rules, training["semanas_prueba"], log=log, **arguments
+    weekly_target = target[target.index.get_level_values("fecha_corte").isin(data.weekly)]
+    positives = int(weekly_target.sum())
+    log(
+        f"Filas semanales etiquetadas: {int(weekly_target.notna().sum())}; positivos: {positives}"
     )
-    candidate = comparison.pop("final_candidate")
+    weekly_features = features.loc[weekly_target.index]
+    quality = quality_report(weekly_features, weekly_target)
+    output.mkdir(parents=True, exist_ok=True)
+    if candidates is None:
+        candidates = CANDIDATES + optimized_candidates(output)
+    comparison = compare_models(
+        features,
+        target,
+        rules,
+        policy["entrenamiento"]["semanas_prueba"],
+        candidates=candidates,
+        log=log,
+        weekly=data.weekly,
+    )
+    final = comparison.pop("final_candidate")
+    every = {item.name: item for item in comparison.pop("candidates")}
     labeled = comparison.pop("labeled")
+    training = comparison.pop("training_target")
     columns = FEATURE_SETS[comparison["selected"]["feature_set"]]
-    log(f"Modelo seleccionado: {candidate.name} [{comparison['selected']['feature_set']}]")
-    model = fit(candidate, features, labeled, columns)
+    log(f"Modelo seleccionado: {final.name} [{comparison['selected']['feature_set']}]")
+    model = fit(final, features, training, columns, data.weekly)
+    if comparison["calibration"]["applied"]:
+        model = Calibrated(
+            model, comparison["calibration"]["slope"], comparison["calibration"]["intercept"]
+        )
 
     current = pd.DataFrame({"id_contrato": contracts, "fecha_corte": pd.Timestamp(cutoff)})
     scoring_rows = pd.concat([keys[SNAPSHOT_KEY], current]).drop_duplicates(ignore_index=True)
@@ -253,27 +463,54 @@ def run_pipeline(
     probabilities = pd.Series(
         model.predict_proba(scoring_features[columns])[:, 1], index=scoring_features.index
     )
-    output.mkdir(parents=True, exist_ok=True)
-    utc_predictions = probabilities.copy()
-    utc_predictions.index = pd.MultiIndex.from_arrays(
-        [
-            probabilities.index.get_level_values(0),
-            probabilities.index.get_level_values(1).tz_localize("UTC"),
-        ],
-        names=SNAPSHOT_KEY,
+
+    # Contratos ya en mora: no pueden ser un atraso NUEVO (regla configurable).
+    persistence = _persistence(data)
+    mode = policy.get("entrega", {}).get("mora_vigente", "sin_nuevo_atraso")
+    late_now = scoring_features.dias_atraso_actual >= rules.delay_days
+    as_new = probabilities.where(~late_now, 0.0)
+    as_state = probabilities.where(~late_now, persistence if persistence is not None else 1.0)
+    submitted, variant = (as_state, as_new) if mode == "estado" else (as_new, as_state)
+    if evaluation_source == "plantilla":
+        order = pd.MultiIndex.from_frame(keys[SNAPSHOT_KEY])
+        column = template_map["probabilidad"]
+        text = submission_text(raw, submitted.reindex(order).to_numpy(), column)
+        write_submission(template, output / "entrega" / "predicciones_millennium.csv", text)
+        other = submission_text(raw, variant.reindex(order).to_numpy(), column)
+        write_submission(template, output / "reportes" / "variante_mora.csv", other)
+    else:
+        utc = submitted.copy()
+        utc.index = pd.MultiIndex.from_arrays(
+            [
+                submitted.index.get_level_values(0),
+                submitted.index.get_level_values(1).tz_localize("UTC"),
+            ],
+            names=SNAPSHOT_KEY,
+        )
+        text = evaluation_csv(evaluation, utc, policy["tablas_oficiales"]["columna_probabilidad"])
+    (output / "predicciones.csv").write_text(text, encoding="utf-8", newline="")
+
+    log("Ablación de variables e incertidumbre entre modelos")
+    gps_best = every[comparison["gps_comparison"]["model"]]
+    ablation = _ablation(gps_best, data, training, comparison)
+    final_set = comparison["selected"]["feature_set"]
+    close = sorted(
+        (row for row in comparison["table"] if row["feature_set"] == final_set),
+        key=lambda row: -merit(row["development"]),
+    )[:5]
+    now = scoring_features.xs(pd.Timestamp(cutoff), level="fecha_corte", drop_level=False)
+    alternatives = pd.DataFrame(
+        {
+            row["model"]: fit(
+                every[row["model"]], features, training, columns, data.weekly
+            ).predict_proba(now[columns])[:, 1]
+            for row in close
+        },
+        index=now.index,
     )
-    (output / "predicciones.csv").write_text(
-        evaluation_csv(
-            evaluation,
-            utc_predictions,
-            policy["tablas_oficiales"]["columna_probabilidad"],
-        ),
-        encoding="utf-8",
-        newline="",
-    )
+    alternatives["operativo"] = probabilities.loc[now.index]
 
     log("Generando explicaciones y gestiones sugeridas")
-    now = scoring_features.xs(pd.Timestamp(cutoff), level="fecha_corte", drop_level=False)
     effects = contributions(model, now[columns], features.loc[labeled.index, columns])
     overdue_now = now.dias_atraso_actual.droplevel("fecha_corte")
     # Primero lo prevenible (por probabilidad) y después la mora vigente (por antigüedad).
@@ -342,6 +579,12 @@ def run_pipeline(
                     "window_days": rules.lookback_days,
                 },
                 "series": series,
+                "uncertainty": {
+                    "low": round(float(alternatives.loc[key].min()), 6),
+                    "high": round(float(alternatives.loc[key].max()), 6),
+                    "models": int(alternatives.shape[1]),
+                },
+                "data_quality": _quality_of(row, gps_state),
                 "features": {
                     name: None if pd.isna(row[name]) else round(float(row[name]), 4)
                     for name in GPS_FEATURES
@@ -357,6 +600,11 @@ def run_pipeline(
         "evaluation_source": evaluation_source,
         "rules": asdict(rules),
     }
+    expected = sum(item["probability"] for item in records if item["days_overdue"] < 7)
+    early = early_delay_finding(features, labeled, rules)
+    importance = effects.abs().mean().sort_values(ascending=False)
+    evaluated = keys[keys.fecha_corte == pd.Timestamp(cutoff)]
+    submitted_now = submitted.reindex(pd.MultiIndex.from_frame(evaluated[SNAPSHOT_KEY]))
     metrics = {
         **metadata,
         **comparison,
@@ -365,12 +613,31 @@ def run_pipeline(
             "installments": int(len(installments)),
             "labeled_rows": int(labeled.size),
             "positives": int(labeled.sum()),
+            "training_rows": int(training.size),
             "contracts_with_gps": int(activity.id_contrato.nunique()),
             "gps_vehicle_days": int(len(activity)),
             "gps_queried_days": int(len(queried)),
         },
         "quality": quality,
-        "findings": _findings(quality, target, features, rules),
+        "findings": _findings(quality, weekly_target, weekly_features, rules),
+        "early_delay": early,
+        "ablation": ablation,
+        "importance": [
+            {
+                "feature": name,
+                "label": EXPLANATIONS[name][1],
+                "group": EXPLANATIONS[name][0],
+                "weight": round(float(value), 5),
+            }
+            for name, value in importance.head(15).items()
+        ],
+        "trend": _trend(data, cutoff, now, expected),
+        "submission": {
+            "rows": int(len(evaluation)),
+            "rows_in_default": int(late_now.reindex(submitted_now.index).sum()),
+            "default_mode": mode,
+            "historical_persistence": persistence,
+        },
         "top_drivers": [
             {"label": label, "count": count} for label, count in driver_counts.most_common(6)
         ],
@@ -401,6 +668,28 @@ def run_pipeline(
         ]
     ).to_csv(output / "alertas.csv", index=False, encoding="utf-8-sig")
     _write_json(output / "quality.json", {"features": quality})
+    ranking = [item for item in records if item["prioritized"]]
+    (output / "reportes").mkdir(exist_ok=True)
+    pd.DataFrame(
+        [
+            {
+                "posicion": position,
+                "id_contrato": item["id_contrato"],
+                "probabilidad": item["probability"],
+                "rango_bajo": item["uncertainty"]["low"],
+                "rango_alto": item["uncertainty"]["high"],
+                "dias_atraso": item["days_overdue"],
+                "calidad_datos": item["data_quality"]["level"],
+                "motivo": " ".join(
+                    f["detail"] for f in item["factors"] if f["direction"] == "aumenta"
+                ),
+                "accion": item["action"]["titulo"],
+                "plazo": item["action"]["plazo"],
+                "requiere_revision_humana": "si",
+            }
+            for position, item in enumerate(ranking, 1)
+        ]
+    ).to_csv(output / "reportes" / "ranking_top20.csv", index=False, encoding="utf-8-sig")
     return metrics
 
 

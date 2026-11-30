@@ -98,6 +98,7 @@ def test_agent_uses_tools_and_stays_within_policy(demo):
         "explicar_riesgo",
         "historial_pagos",
         "actividad_gps",
+        "limitaciones_prediccion",
         "accion_recomendada",
     ]
     assert reply["human_review_required"] and reply["recommended_action"]

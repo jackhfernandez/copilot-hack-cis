@@ -3,6 +3,7 @@
 import numpy as np
 import pandas as pd
 
+from ml.models import logit
 from ml.preprocessing import SNAPSHOT_KEY
 
 # variable -> (grupo, etiqueta, formato del valor)
@@ -21,6 +22,25 @@ EXPLANATIONS = {
     "pagos_14d": ("pagos", "Pagos completados en 14 días", "{:.0f}"),
     "racha_puntual": ("pagos", "Cuotas puntuales consecutivas", "{:.0f}"),
     "episodios_atraso": ("pagos", "Cuotas que superaron el umbral de atraso", "{:.0f}"),
+    "dias_desde_ultimo_vencimiento": ("pagos", "Días desde el último vencimiento", "{:.0f}"),
+    "atraso_ultima_cuota": ("pagos", "Atraso de la última cuota vencida", "{:.0f} días"),
+    "atraso_medio_ult3": ("pagos", "Atraso promedio de las 3 últimas cuotas", "{:.1f} días"),
+    "tasa_atraso_3d_56d": ("pagos", "Cuotas con 3+ días de atraso en 8 semanas", "{:.0%}"),
+    "atraso_desviacion": ("pagos", "Irregularidad de pago en 8 semanas", "{:.1f} días"),
+    "pagos_adelantados": ("pagos", "Cuotas pagadas por adelantado", "{:.0f}"),
+    "cuotas_con_pago_parcial": ("pagos", "Cuotas abiertas con pago parcial", "{:.0f}"),
+    "tasa_pago_puntual": ("pagos", "Cuotas pagadas a tiempo", "{:.0%}"),
+    "km_dia_14d": ("actividad", "Km por día con señal (14 días)", "{:.0f} km"),
+    "cambio_km_14d": ("actividad", "Cambio de kilometraje en 2 semanas", "{:+.0%}"),
+    "dias_con_movimiento_28d": ("actividad", "Días con movimiento (28 días)", "{:.0%}"),
+    "horas_activas_28d": ("actividad", "Horas activas por día (28 días)", "{:.1f} h"),
+    "km_z_historial": ("actividad", "Uso reciente frente a su historial", "{:+.1f} desviaciones"),
+    "km_variabilidad_28d": ("actividad", "Variabilidad del kilometraje diario", "{:.2f}"),
+    "cambio_cobertura": ("senal", "Cambio reciente de cobertura GPS", "{:+.0%}"),
+    "dias_bajo_uso_7d": ("actividad", "Días de uso muy bajo (7 días)", "{:.0%}"),
+    "huecos_28d": ("senal", "Cortes de señal en 28 días", "{:.0f}"),
+    "km_relativo_flota": ("actividad", "Kilometraje frente a la mediana de la flota", "{:.2f}x"),
+    "atraso_x_caida_km": ("actividad", "Atraso vigente junto a caída de uso", "{:.1f}"),
     "cobertura_7d": ("senal", "Cobertura GPS en 7 días", "{:.0%}"),
     "cobertura_28d": ("senal", "Cobertura GPS en 28 días", "{:.0%}"),
     "dias_sin_reporte": ("senal", "Días sin reportes GPS antes del corte", "{:.0f}"),
@@ -39,7 +59,10 @@ EXPLANATIONS = {
 
 def contributions(model, features: pd.DataFrame, background: pd.DataFrame) -> pd.DataFrame:
     """Aporte (log-odds o probabilidad) de cada variable a cada predicción."""
+    model = getattr(model, "estimator_for_explanation", model)
     columns = list(features.columns)
+    if getattr(model, "explain_by_occlusion", False):
+        return occlusion(model, features, background)
     if hasattr(model, "named_steps") and "logisticregression" in model.named_steps:
         transform = model[:-1]
         values = transform.transform(features)
@@ -70,6 +93,21 @@ def contributions(model, features: pd.DataFrame, background: pd.DataFrame) -> pd
             result = np.asarray(shap.TreeExplainer(model).shap_values(features))
             result = result[..., 1] if result.ndim == 3 else result
     return pd.DataFrame(result, index=features.index, columns=columns)
+
+
+def occlusion(model, features: pd.DataFrame, background: pd.DataFrame) -> pd.DataFrame:
+    """Cambio en log-odds al reemplazar cada variable por su valor típico (modelos combinados)."""
+
+    def score(frame: pd.DataFrame) -> np.ndarray:
+        return logit(model.predict_proba(frame)[:, 1])
+
+    typical = background[features.columns].median()
+    base = score(features)
+    effects = {
+        column: base - score(features.assign(**{column: typical[column]}))
+        for column in features.columns
+    }
+    return pd.DataFrame(effects, index=features.index, columns=features.columns)
 
 
 def factors(values: pd.Series, effects: pd.Series, limit: int = 5) -> list[dict]:

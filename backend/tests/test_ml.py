@@ -130,7 +130,7 @@ def test_temporal_purge_and_ranking():
     dev, official = official_holdout(index, RULES)
     assert len(official) == 6 and len(dev) == 6
     for train, validation in temporal_splits(dev, RULES):
-        assert train[-1][1] + timedelta(days=14) < validation[0][1]
+        assert train[-1][1] + timedelta(days=14) <= validation[0][1]
     scored = pd.DataFrame(
         [
             ["A", cuts[0], 0.9, 1],

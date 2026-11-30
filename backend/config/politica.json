@@ -23,7 +23,15 @@
       "dias_atraso": "dias_atraso"
     },
     "evaluacion": { "id_contrato": "id_contrato", "fecha_corte": "fecha_corte" },
-    "columna_probabilidad": "prob_atraso"
+    "columna_probabilidad": "prob_atraso",
+    "plantilla": {
+      "id_contrato": "codigo_cliente",
+      "fecha_corte": "fecha_corte",
+      "probabilidad": "probabilidad"
+    }
+  },
+  "entrega": {
+    "mora_vigente": "sin_nuevo_atraso"
   },
   "acciones": {
     "mora_vigente": {

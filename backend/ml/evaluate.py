@@ -46,7 +46,9 @@ def temporal_splits(
     cutoffs = development_index.get_level_values(SNAPSHOT_KEY[1])
     splits = []
     for cutoff in cutoffs.unique().sort_values():
-        training = cutoffs + timedelta(days=rules.horizon_days) < cutoff
+        # El estado de un día solo usa hechos anteriores a ese día: una etiqueta cuyo horizonte
+        # termina en el corte evaluado ya era observable, igual que en la inferencia final.
+        training = cutoffs + timedelta(days=rules.horizon_days) <= cutoff
         if training.any():
             splits.append((development_index[training], development_index[cutoffs == cutoff]))
     return splits
