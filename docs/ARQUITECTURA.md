@@ -16,19 +16,24 @@ flowchart LR
     F --> V[train + validation: validación temporal, ablación, intervalos]
     OP[optimize: Optuna en desarrollo] --> V
     V --> PR[pipeline: modelo, explicaciones, política, entrega]
+    PR --> S[scoring: fichas]
+    NF[archivos o formulario nuevos] --> IN[inference: validar y construir las mismas variables] --> S
   end
 
   subgraph APP["backend/app (FastAPI, solo localhost)"]
-    C[cartera e impacto] --> A[agente: 13 herramientas de solo lectura]
+    C[cartera, plan e impacto] --> A[agente: 18 herramientas de solo lectura]
+    B[lotes aislados: vista previa, confirmar, volver] --> C
     A -. opcional .-> L[LLM local Ollama]
   end
 
-  W[frontend React: resumen, bandeja, ficha, agente, rendimiento, impacto]
+  W[frontend React: resumen, bandeja, ficha, plan, nuevas predicciones, agente, rendimiento, impacto]
   H((Gestor de cobranzas))
 
   X --> D
   G --> F
   P --> PR
+  PR --> M[modelo.joblib] --> IN
+  IN --> B
   PR --> O --> C
   C <--> W
   A <--> W

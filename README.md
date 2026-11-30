@@ -11,10 +11,12 @@ Anticipa qué contratos pasarán a tener **7 o más días de atraso en las próx
 | ¿Qué hago? | Acción, canal, plazo y guion desde una política configurable; nunca sanciones ni bloqueos |
 | ¿Se puede confiar? | Validación temporal sin fuga, comparación contra una regla simple y contra solo pagos, intervalos |
 | ¿Cuánto vale? | Simulador con capacidad, costos y efectividad editables, y efectividad mínima para recuperar el costo |
+| ¿Y los datos nuevos? | **Nuevas predicciones**: un contrato o un archivo, validación, vista previa, confirmación y exportación, sin reentrenar |
+| ¿Cómo reparto mi equipo? | **Plan de cobranza** por capacidad y perfil, mora y revisión técnica aparte, informe ejecutivo |
 
-- **Agente**: planifica y encadena 13 herramientas de solo lectura, muestra la traza y la evidencia, rechaza sanciones. Funciona sin LLM; opcionalmente usa un LLM local (Ollama).
+- **Agente**: 18 herramientas de solo lectura, traza y evidencia visibles; rechaza sanciones y datos personales. Por reglas, u opcionalmente con un modelo local (Ollama) cuyas cifras se verifican. Ver [docs/AGENTE.md](docs/AGENTE.md).
 - **Modelos**: regresión logística, Random Forest, Extra Trees, HistGradientBoosting, CatBoost, LightGBM, XGBoost, Optuna y ensamble, con SHAP. Todo en CPU.
-- **Documentación**: [arquitectura](docs/ARQUITECTURA.md) · [metodología](docs/METODOLOGIA.md) · [eliminación de datos](docs/ELIMINACION_DE_DATOS.md) · [checklist de entrega](entregables/CHECKLIST.md) · [progreso](PROGRESO.md)
+- **Documentación**: [arquitectura](docs/ARQUITECTURA.md) · [metodología](docs/METODOLOGIA.md) · [agente](docs/AGENTE.md) · [nuevas predicciones](docs/NUEVAS_PREDICCIONES.md) · [eliminación de datos](docs/ELIMINACION_DE_DATOS.md) · [checklist de entrega](entregables/CHECKLIST.md) · [progreso](PROGRESO.md)
 
 > La demostración pública usa datos **100% sintéticos**, generados con una relación artificial entre uso y atraso. Sus métricas ejercitan el sistema; no dicen nada sobre la cartera real. Las cifras reales no se versionan.
 
@@ -38,6 +40,7 @@ Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned
 | --- | --- |
 | `.\run.ps1` | Demo sintética (`-Regenerar` la vuelve a crear; `-IA auto` usa Ollama) |
 | `.\run.ps1 -Modo real` | Aplicación con los resultados reales, solo en localhost |
+| `.\run.ps1 -IA auto` | Agente con modelo local si Ollama está activo (`ollama pull qwen3:1.7b`) |
 | `.\preparar.ps1` | Instala dependencias y recupera los agregados GPS del respaldo |
 | `.\entrenar.ps1` | Reproduce todo: recuperar, optimizar, entrenar, generar y validar el CSV |
 | `.\pruebas.ps1` | Ruff, Pytest, lint, tipos, build y revisión de privacidad |
@@ -88,6 +91,8 @@ backend\.venv\Scripts\python.exe entregables\video.py --salida "$env:MILLENNIUM_
 ```powershell
 backend\.venv\Scripts\python.exe entregables\laminas.py --metricas "$env:MILLENNIUM_DATA_DIR\salidas\metrics.json" --capturas "$env:MILLENNIUM_DATA_DIR\entregables\capturas" --salida "$env:MILLENNIUM_DATA_DIR\entregables\millennium_copilot.pdf"
 ```
+
+Con la demo en marcha, `entregables\e2e.py` recorre la aplicación en el navegador (escritorio y móvil).
 
 El video solo se graba en modo demo. Las láminas usan cifras agregadas y se guardan fuera del repositorio.
 

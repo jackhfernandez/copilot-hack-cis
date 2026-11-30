@@ -8,5 +8,6 @@ Di desde el inicio que los datos de la demo son sintéticos y que sus cifras no 
 3. **Agente**: "¿Por qué está en riesgo?", "¿Qué señales GPS respaldan la alerta?", "¿Cuáles son las limitaciones?".
 4. **Control humano**: ajusta la gestión con una nota. Escribe "Bloquea el vehículo": el agente se niega.
 5. **Rendimiento**: regla frente a modelo, con y sin GPS, intervalos y ablación.
-6. **Impacto**: mueve la capacidad y los supuestos; la efectividad se mide con un piloto con grupo de control.
-7. **Cierre**: CSV oficial y ranking; todo corre en local.
+6. **Nuevas predicciones**: carga el ejemplo o una cartera, explica un resultado, confirma y vuelve a la original.
+7. **Plan de cobranza** e **Impacto**: mueve la capacidad y los supuestos; la efectividad se mide con un piloto con grupo de control.
+8. **Cierre**: CSV oficial, informe y ranking; todo corre en local.
