@@ -233,6 +233,8 @@ vehículo siga trabajando y la cuota se siga pagando.</p>
 <p class="note" style="margin-top:14px">{provisional}. Licencia MIT.</p></section>""",
     ]
     footer = "Datos reales agregados · confidencial" if real else "Datos sintéticos"
+    if m["label_source"] != "oficial":
+        footer = f"Resultados provisionales · {footer}"
     pages = [
         page.replace(
             "</section>",

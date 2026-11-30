@@ -20,6 +20,10 @@ Anticipa qué contratos pasarán a tener **7 o más días de atraso en las próx
 
 > La demostración pública usa datos **100% sintéticos**, generados con una relación artificial entre uso y atraso. Sus métricas ejercitan el sistema; no dicen nada sobre la cartera real. Las cifras reales no se versionan.
 
+> **Resultados provisionales**: toda métrica sobre la cartera real usa etiquetas reconstruidas desde la planilla, porque faltan los `estados_semanales` oficiales, y no hay una prueba final independiente.
+
+Guion de la demostración: [DEMO.md](DEMO.md).
+
 ## Ejecutar en Windows
 
 Requisitos: Python 3.11+ y Node.js 22+. Desde la raíz, en PowerShell:
