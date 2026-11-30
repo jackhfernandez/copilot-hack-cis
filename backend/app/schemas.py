@@ -16,6 +16,7 @@ class Health(BaseModel):
     millennium_mode: str
     ai_provider: str
     model_ready: bool
+    live_gps: bool = False
 
 
 class Evidence(BaseModel):
@@ -90,6 +91,17 @@ class ContractSummary(BaseModel):
     source: Source
 
 
+class Uncertainty(BaseModel):
+    low: Probability
+    high: Probability
+    models: int
+
+
+class DataQuality(BaseModel):
+    level: Literal["suficiente", "limitada"]
+    notes: list[str]
+
+
 class ContractDetail(ContractSummary):
     next_due_date: date | None
     factors: list[Factor]
@@ -99,6 +111,8 @@ class ContractDetail(ContractSummary):
     payments: list[PaymentObservation]
     action: Action
     signals: dict[str, float | None]
+    uncertainty: Uncertainty | None = None
+    data_quality: DataQuality | None = None
 
 
 class ContractQueue(BaseModel):
@@ -163,10 +177,15 @@ class SetScores(ReferenceScores):
     all: Scores
 
 
+class HeuristicScores(ReferenceScores):
+    all: Scores | None = None
+
+
 class Interval(BaseModel):
     low: float
     high: float
     rounds: int
+    share_positive: float | None = None
 
 
 class ModelDelta(BaseModel):
@@ -189,6 +208,8 @@ class WeeklyMetric(BaseModel):
     positives: int
     baseline_recall: Probability
     advanced_recall: Probability
+    rule_recall: Probability | None = None
+    operative_recall: Probability | None = None
 
 
 class SelectedModel(BaseModel):
@@ -204,6 +225,7 @@ class DataSummary(BaseModel):
     contracts_with_gps: int
     gps_vehicle_days: int
     gps_queried_days: int
+    training_rows: int | None = None
 
 
 class FeatureQuality(BaseModel):
@@ -222,6 +244,84 @@ class Finding(BaseModel):
     detail: str
 
 
+class Diagnostics(BaseModel):
+    gps_only: ReferenceScores
+
+
+class Nested(BaseModel):
+    model: Scores
+    rule: Scores
+    cutoffs: int
+
+
+class Calibration(BaseModel):
+    applied: bool
+    brier_before: float | None
+    brier_after: float | None
+
+
+class CapacityPoint(BaseModel):
+    fraction: Probability
+    model: Probability
+    rule: Probability
+    payments: Probability
+
+
+class AblationRow(BaseModel):
+    group: str
+    features: int
+    development: Scores
+    test: Scores
+
+
+class Importance(BaseModel):
+    feature: str
+    label: str
+    group: Literal["pagos", "actividad", "senal"]
+    weight: float
+
+
+class TrendPoint(BaseModel):
+    cutoff: date
+    contracts: int
+    current: int
+    early_overdue: int
+    in_default: int
+    new_default_rate: float | None
+    expected_new_defaults: float | None
+    observed_new_defaults: int | None
+
+
+class RiskInterval(BaseModel):
+    low: float
+    high: float
+
+
+class WeeklyRates(BaseModel):
+    cutoff: date
+    rate_late: float | None
+    rate_current: float | None
+
+
+class EarlyDelay(BaseModel):
+    rate_late: float
+    rate_current: float
+    relative_risk: float | None
+    interval: RiskInterval | None
+    rows_late: int
+    rows_current: int
+    share_of_rows: float
+    share_of_new_defaults: float
+    weekly: list[WeeklyRates]
+
+
+class Submission(BaseModel):
+    rows: int
+    rows_in_default: int
+    default_mode: str
+    historical_persistence: float | None
+
+
 class ModelReport(BaseModel):
     source: Source
     cutoff: date
@@ -230,7 +330,19 @@ class ModelReport(BaseModel):
     evaluation_source: str
     selected: SelectedModel
     table: list[ModelRow]
-    heuristic: ReferenceScores
+    heuristic: HeuristicScores
+    operative: SetScores | None = None
+    best_payments: str | None = None
+    diagnostics: Diagnostics | None = None
+    nested: Nested | None = None
+    uncertainty: dict[str, Interval | None] = {}
+    calibration: Calibration | None = None
+    capacity: list[CapacityPoint] = []
+    ablation: list[AblationRow] = []
+    importance: list[Importance] = []
+    trend: list[TrendPoint] = []
+    early_delay: EarlyDelay | None = None
+    submission: Submission | None = None
     weekly: list[WeeklyMetric]
     gps_comparison: GpsComparison
     development_cutoffs: list[date]
@@ -250,6 +362,7 @@ class ImpactRequest(BaseModel):
     amount_per_case: Annotated[float, Field(gt=0, le=1_000_000)]
     effectiveness: Probability
     cost_per_contact: Annotated[float, Field(ge=0, le=100_000)]
+    capacity: Annotated[int, Field(ge=1, le=100_000)] | None = None
 
 
 class ImpactScenario(BaseModel):
@@ -260,6 +373,7 @@ class ImpactScenario(BaseModel):
     protected_amount: float
     cost: float
     net: float
+    break_even_effectiveness: float | None = None
 
 
 class Impact(BaseModel):

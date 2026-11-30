@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 
 from app.schemas import Action, AgentStep, ContractDetail, Evidence, ImpactRequest
 from app.services.portfolio import PortfolioData, impact, portfolio_summary
-from ml.policy import load_policy
+from ml.policy import business_rules, load_policy
 
 DEFAULT_IMPACT = {"amount_per_case": 150.0, "effectiveness": 0.15, "cost_per_contact": 3.0}
 
@@ -173,7 +173,11 @@ def _model(session: Session) -> tuple[dict, str]:
         return {"estado": "pendiente"}, "No hay modelo validado."
     comparison = report.gps_comparison
     interval = comparison.interval
+    operative = report.operative
     result = {
+        "modelo_operativo_todos_los_cortes": operative.all.recall_at_20 if operative else None,
+        "seleccion_anidada": report.nested.model.recall_at_20 if report.nested else None,
+        "regla_en_seleccion_anidada": report.nested.rule.recall_at_20 if report.nested else None,
         "modelo": report.selected.model,
         "variables": report.selected.feature_set,
         "etiquetas": report.label_source,
@@ -191,6 +195,101 @@ def _model(session: Session) -> tuple[dict, str]:
         f"{percent(comparison.pagos_gps.test.recall_at_20)} con GPS."
     )
     session.add("Modelo", "Validación temporal", summary)
+    return result, summary
+
+
+def _trend(session: Session) -> tuple[dict, str]:
+    report = session.data.report
+    if report is None or not report.trend:
+        return {"estado": "pendiente"}, "No hay historial semanal de la cartera."
+    weeks = [point.model_dump(mode="json") for point in report.trend]
+    first, last = report.trend[0], report.trend[-1]
+    observed = [p for p in report.trend if p.new_default_rate is not None]
+    summary = (
+        f"Atraso de 1 a 6 días: {first.early_overdue} ({first.cutoff:%d/%m}) a "
+        f"{last.early_overdue} ({last.cutoff:%d/%m}); en mora: {first.in_default} a "
+        f"{last.in_default}."
+    )
+    session.add("Cartera", "Evolución semanal", summary)
+    return {
+        "semanas": weeks,
+        "ultima_tasa_observada": observed[-1].new_default_rate if observed else None,
+        "ultimo_corte_observado": str(observed[-1].cutoff) if observed else None,
+        "primera_tasa_observada": observed[0].new_default_rate if observed else None,
+        "esperados_corte_actual": last.expected_new_defaults,
+        "resumen": summary,
+    }, summary
+
+
+def _top(session: Session) -> tuple[dict, str]:
+    report = session.data.report
+    if report is None:
+        return {"estado": "pendiente"}, "No hay modelo validado."
+    rules = business_rules()
+    portfolio = portfolio_summary(session.data)
+    # Selección anidada: la estimación menos optimista (sin parámetros optimizados).
+    if report.nested:
+        ours, rule = report.nested.model, report.nested.rule
+        interval = report.uncertainty.get("nested_vs_rule")
+    else:
+        ours = report.operative.all if report.operative else report.gps_comparison.pagos.all
+        rule = report.heuristic.all or report.heuristic.test
+        interval = report.uncertainty.get("operative_vs_rule")
+    result = {
+        "fraccion": rules.priority_fraction,
+        "contratos_en_alerta": portfolio.priority_count,
+        "recall_modelo": ours.recall_at_20,
+        "precision_modelo": ours.precision_at_20,
+        "recall_regla": rule.recall_at_20,
+        "positivos_evaluados": ours.positives,
+        "intervalo_vs_regla": interval.model_dump() if interval else None,
+        "atrasos_esperados_en_alerta": portfolio.expected_in_priority,
+        "atrasos_esperados_total": portfolio.expected_new_defaults,
+    }
+    summary = (
+        f"Priorizar el {rules.priority_fraction:.0%} capturó {percent(ours.recall_at_20)} de los "
+        f"nuevos atrasos en validación (regla simple: {percent(rule.recall_at_20)})."
+    )
+    session.add("Modelo", "Resultado de priorizar el 20%", summary)
+    return result, summary
+
+
+def _limits(session: Session, id_contrato: str = "") -> tuple[dict, str]:
+    report = session.data.report
+    notes = []
+    if session.data.source == "simulado":
+        notes.append("Datos sintéticos de demostración: no describen la cartera real.")
+    if report is None:
+        notes.append("No hay modelo validado.")
+    else:
+        if report.label_source != "oficial":
+            notes.append(
+                "Etiquetas reconstruidas desde la planilla: faltan los estados semanales "
+                "oficiales; los resultados son provisionales."
+            )
+        weeks = len(report.development_cutoffs) + len(report.test_cutoffs)
+        notes.append(
+            f"Solo {weeks} cortes semanales evaluables y {report.data.positives} atrasos "
+            "etiquetados: alta varianza; no hay una prueba final independiente."
+        )
+        interval = report.gps_comparison.interval
+        if interval and interval.low <= 0 <= interval.high:
+            notes.append("El aporte del GPS no es concluyente (el intervalo incluye el cero).")
+    result: dict = {"generales": notes}
+    if id_contrato:
+        item = session.contract(id_contrato)
+        own = []
+        if item.uncertainty:
+            own.append(
+                f"Entre {item.uncertainty.models} modelos cercanos la probabilidad va de "
+                f"{percent(item.uncertainty.low)} a {percent(item.uncertainty.high)} "
+                "(desacuerdo entre modelos, no un intervalo de confianza)."
+            )
+        if item.data_quality:
+            own.extend(item.data_quality.notes or ["Datos suficientes para este contrato."])
+        result["contrato"] = own
+    summary = f"{len(notes)} limitaciones generales consultadas."
+    session.add("Modelo", "Limitaciones", " ".join(result.get("contrato", []) or notes[:2]))
     return result, summary
 
 
@@ -277,6 +376,15 @@ TOOLS: dict[str, Tool] = {
             "effectiveness": {"type": "number", "description": "0 a 1"},
             "cost_per_contact": {"type": "number", "description": "S/ por contacto"},
         },
+    ),
+    "tendencia_cartera": Tool("Evolución semanal de la cartera y de los atrasos.", _trend),
+    "resultado_priorizacion": Tool(
+        "Qué se logra al priorizar el 20% de mayor riesgo, según validación.", _top
+    ),
+    "limitaciones_prediccion": Tool(
+        "Limitaciones generales y, si se indica, incertidumbre de un contrato.",
+        _limits,
+        {"id_contrato": {"type": "string", "description": "Opcional"}},
     ),
     "politica_cobranza": Tool("Acciones permitidas y prohibidas.", _policy),
 }

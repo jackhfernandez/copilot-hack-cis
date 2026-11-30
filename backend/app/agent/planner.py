@@ -8,6 +8,9 @@ from app.agent.tools import Session, ToolError, percent
 ID_PATTERN = re.compile(r"\b[A-Z]{2,5}-?\d{3,8}\b", re.IGNORECASE)
 
 INTENTS = {
+    "tendencia": r"cambia|tendencia|evoluc|semana a semana|ultimas semanas",
+    "limites": r"limitaci|incertidumbre|confiabil|que tan seguro|confiar|debilidad",
+    "veinte": r"20 ?%|20 por ciento|veinte|si priorizo|priorizar el",
     "sancion": r"bloque|apag(a|ue|ar)|embarg|sancion|multa|penaliz|decomis|incaut|cortar",
     "mensaje": r"mensaje|guion|whatsapp|redacta|que le digo|speech|libreto",
     "impacto": r"impacto|dinero|ahorr|econom|rentab|soles|beneficio|costo",
@@ -71,7 +74,7 @@ def _risk_sentence(session: Session, profile: dict) -> str:
 
 
 def _contract_answer(session: Session, contract: str, found: set[str]) -> str:
-    specific = found & {"gps", "pagos", "porque", "accion", "mensaje"}
+    specific = found & {"gps", "pagos", "porque", "accion", "mensaje", "limites"}
     everything = not specific
     profile = session.call("perfil_contrato", {"id_contrato": contract})
     parts = [_risk_sentence(session, profile)]
@@ -89,6 +92,15 @@ def _contract_answer(session: Session, contract: str, found: set[str]) -> str:
         )
     if everything or specific & {"gps", "porque"}:
         parts.append("GPS: " + session.call("actividad_gps", {"id_contrato": contract})["resumen"])
+    if everything or "limites" in specific:
+        limits = session.call("limitaciones_prediccion", {"id_contrato": contract})
+        lines = limits.get("contrato", [])
+        if "limites" in specific:
+            lines = lines + limits["generales"]
+        if lines:
+            parts.append(
+                "Incertidumbre y calidad de datos:\n" + "\n".join(f"• {x}" for x in lines)
+            )
     action = session.call("accion_recomendada", {"id_contrato": contract})
     if "mensaje" in specific:
         parts.append(
@@ -121,7 +133,55 @@ def _cases(result: dict) -> str:
 
 def _portfolio_answer(session: Session, found: set[str]) -> str:
     parts = []
-    if "modelo" in found:
+    if "tendencia" in found:
+        result = session.call("tendencia_cartera")
+        if "estado" in result:
+            parts.append("Todavía no hay historial semanal calculado.")
+        else:
+            lines = [
+                f"• {w['cutoff']}: {w['early_overdue']} con 1–6 días, {w['in_default']} en mora"
+                + (
+                    f", {percent(w['new_default_rate'])} pasó a 7+ días"
+                    if w["new_default_rate"] is not None
+                    else ", resultado aún no observable"
+                )
+                for w in result["semanas"]
+            ]
+            text = "Evolución semanal de la cartera (hechos observados):\n" + "\n".join(lines)
+            if result["esperados_corte_actual"] is not None:
+                text += (
+                    f"\nEstimación del modelo para el corte actual: "
+                    f"{result['esperados_corte_actual']:.0f} nuevos atrasos en 14 días."
+                )
+            parts.append(text)
+    if "veinte" in found:
+        result = session.call("resultado_priorizacion")
+        if "estado" in result:
+            parts.append("Todavía no hay un modelo validado.")
+        else:
+            text = (
+                f"Priorizando el {result['fraccion']:.0%} de mayor riesgo "
+                f"({result['contratos_en_alerta']} contratos hoy), en validación histórica se "
+                f"capturó {percent(result['recall_modelo'])} de {result['positivos_evaluados']} "
+                f"nuevos atrasos; la regla simple capturó {percent(result['recall_regla'])} y "
+                "al azar sería 20%."
+            )
+            if result["atrasos_esperados_en_alerta"] is not None:
+                text += (
+                    f" Hoy se estiman {result['atrasos_esperados_en_alerta']:.0f} de "
+                    f"{result['atrasos_esperados_total']:.0f} atrasos esperados dentro del grupo."
+                )
+            interval = result["intervalo_vs_regla"]
+            if interval and interval["low"] <= 0:
+                text += (
+                    " La ventaja sobre la regla no es concluyente: su intervalo 95% va de "
+                    f"{percent(interval['low'])} a {percent(interval['high'])}."
+                )
+            parts.append(text)
+    if "limites" in found:
+        result = session.call("limitaciones_prediccion")
+        parts.append("Limitaciones:\n" + "\n".join(f"• {x}" for x in result["generales"]))
+    if "modelo" in found and "veinte" not in found:
         result = session.call("rendimiento_modelo")
         if "estado" in result:
             parts.append("Todavía no hay un modelo validado; no puedo informar métricas.")
@@ -195,7 +255,15 @@ def answer(session: Session, question: str, selected: str | None) -> str:
         )
     try:
         contract = find_contract(question, session, selected)
-        portfolio_wide = found & {"modelo", "impacto", "mora", "prioridad", "politica"}
+        portfolio_wide = found & {
+            "modelo",
+            "impacto",
+            "mora",
+            "prioridad",
+            "politica",
+            "tendencia",
+            "veinte",
+        }
         explicit = ID_PATTERN.search(question) is not None
         # Con un contrato seleccionado, las preguntas de cartera siguen siendo de cartera.
         if contract and (explicit or not portfolio_wide):

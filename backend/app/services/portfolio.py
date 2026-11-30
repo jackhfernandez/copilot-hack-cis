@@ -148,6 +148,8 @@ def _load(directory: Path, _stamp: tuple) -> PortfolioData:
                 payments=item["payments"],
                 action=action,
                 signals=item["features"],
+                uncertainty=item.get("uncertainty"),
+                data_quality=item.get("data_quality"),
             )
         )
     return PortfolioData(
@@ -319,6 +321,18 @@ def portfolio_summary(data: PortfolioData) -> Portfolio:
     )
 
 
+def recall_for(report: ModelReport, strategy: str, fraction: float) -> float | None:
+    """Recall medido en validación para una capacidad de atención (interpolación lineal)."""
+    if not report.capacity:
+        return None
+    points = [(0.0, 0.0)] + [(p.fraction, getattr(p, strategy)) for p in report.capacity]
+    points.append((1.0, 1.0))
+    for (x0, y0), (x1, y1) in zip(points, points[1:]):
+        if x0 <= fraction <= x1:
+            return y0 + (y1 - y0) * (fraction - x0) / (x1 - x0) if x1 > x0 else y1
+    return None
+
+
 def impact(data: PortfolioData, request: ImpactRequest) -> Impact:
     """Escenario económico: combina estimaciones del modelo con supuestos del usuario."""
     if not data.has_model:
@@ -326,7 +340,11 @@ def impact(data: PortfolioData, request: ImpactRequest) -> Impact:
     summary = portfolio_summary(data)
     rules = business_rules()
     report = data.report
-    contacts = summary.priority_count
+    eligible = sum(item.days_overdue < rules.delay_days for item in data.contracts)
+    contacts = min(request.capacity or summary.priority_count, eligible)
+    fraction = contacts / eligible if eligible else 0.0
+    if request.capacity is None:
+        fraction = rules.priority_fraction
     expected = summary.expected_new_defaults
     selected = getattr(report.gps_comparison, report.selected.feature_set)
     chosen = next(
@@ -337,11 +355,13 @@ def impact(data: PortfolioData, request: ImpactRequest) -> Impact:
         ),
         selected.test,
     )
+    ours = recall_for(report, "model", fraction)
+    rule = recall_for(report, "rule", fraction)
     scenarios = []
     for name, recall in (
-        ("Selección al azar", rules.priority_fraction),
-        ("Regla por atraso actual", report.heuristic.test.recall_at_20),
-        ("Millennium Copilot", chosen.recall_at_20),
+        ("Selección al azar", fraction),
+        ("Regla por atraso actual", report.heuristic.test.recall_at_20 if rule is None else rule),
+        ("Millennium Copilot", chosen.recall_at_20 if ours is None else ours),
     ):
         if recall is None:
             continue
@@ -349,6 +369,7 @@ def impact(data: PortfolioData, request: ImpactRequest) -> Impact:
         avoided = reached * request.effectiveness
         protected = avoided * request.amount_per_case
         cost = contacts * request.cost_per_contact
+        value = reached * request.amount_per_case
         scenarios.append(
             ImpactScenario(
                 name=name,
@@ -358,6 +379,7 @@ def impact(data: PortfolioData, request: ImpactRequest) -> Impact:
                 protected_amount=round(protected, 2),
                 cost=round(cost, 2),
                 net=round(protected - cost, 2),
+                break_even_effectiveness=round(cost / value, 4) if value else None,
             )
         )
     return Impact(
@@ -366,12 +388,13 @@ def impact(data: PortfolioData, request: ImpactRequest) -> Impact:
         expected_new_defaults=expected,
         scenarios=scenarios,
         assumptions=[
-            f"Nuevos atrasos esperados en {rules.horizon_days} días: suma de probabilidades "
+            f"Estimación: nuevos atrasos en {rules.horizon_days} días = suma de probabilidades "
             "del modelo sobre contratos aún no morosos (depende de su calibración).",
-            "Alcance de cada estrategia: Recall@20% medido en los cortes de prueba "
-            "(al azar equivale a la fracción priorizada).",
-            "Monto por caso, efectividad de la gestión y costo por contacto son supuestos "
-            "editables; no fueron medidos.",
-            "Es un escenario por ciclo de dos semanas, no un ahorro comprobado.",
+            "Medido en validación histórica: alcance de cada estrategia según la capacidad "
+            f"({fraction:.0%} de los contratos elegibles); al azar equivale a esa fracción.",
+            "Supuestos editables, no medidos: monto en riesgo por caso, efectividad de la "
+            "gestión y costo por contacto.",
+            "Escenario por ciclo de dos semanas: no es un ahorro comprobado. La efectividad "
+            "debe medirse con un piloto con grupo de control.",
         ],
     )

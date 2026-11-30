@@ -73,6 +73,8 @@ def health(settings: Config) -> Health:
         millennium_mode=settings.millennium_api_mode,
         ai_provider=settings.ai_provider,
         model_ready=_has_artifacts(settings),
+        live_gps=settings.millennium_api_mode == "http"
+        and bool(settings.millennium_api_key.get_secret_value()),
     )
 
 
@@ -155,7 +157,8 @@ def _download(data: portfolio.PortfolioData, filename: str, name: str) -> Respon
         raise HTTPException(status_code=409, detail="No hay predicciones del modelo para exportar.")
     suffix = "-simuladas" if data.source == "simulado" else ""
     if data.source == "real" and (
-        data.report.label_source != "oficial" or data.report.evaluation_source != "oficial"
+        data.report.label_source != "oficial"
+        or data.report.evaluation_source not in ("oficial", "plantilla")
     ):
         suffix = "-provisionales"
     return Response(
@@ -179,6 +182,11 @@ def export_predictions(data: Data) -> Response:
 @router.get("/alerts/export", response_class=Response, responses=CSV_RESPONSE)
 def export_alerts(data: Data) -> Response:
     return _download(data, "alertas.csv", "alertas")
+
+
+@router.get("/ranking/export", response_class=Response, responses=CSV_RESPONSE)
+def export_ranking(data: Data) -> Response:
+    return _download(data, "reportes/ranking_top20.csv", "ranking-top20")
 
 
 @router.post("/agent/chat")
