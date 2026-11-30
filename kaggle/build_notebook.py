@@ -28,6 +28,7 @@ FILES = [
     "ml/models.py",
     "ml/validation.py",
     "ml/submission.py",
+    "ml/scoring.py",
     "ml/train.py",
     "ml/predict.py",
     "ml/pipeline.py",

@@ -30,6 +30,9 @@
       "probabilidad": "probabilidad"
     }
   },
+  "evaluacion": {
+    "denominador": "elegibles"
+  },
   "entrega": {
     "mora_vigente": "sin_nuevo_atraso"
   },

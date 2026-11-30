@@ -41,6 +41,9 @@ class PortfolioData:
     report: ModelReport | None = None
     directory: Path | None = None
     by_id: dict[str, ContractDetail] = field(default_factory=dict)
+    # Lote confirmado que se está mostrando (None: cartera original).
+    batch: str | None = None
+    reviews_directory: Path | None = None
 
     def __post_init__(self) -> None:
         self.by_id = {item.id_contrato: item for item in self.contracts}
@@ -103,11 +106,28 @@ def _load(directory: Path, _stamp: tuple) -> PortfolioData:
     report = ModelReport.model_validate_json(
         (directory / "metrics.json").read_text(encoding="utf-8")
     )
-    rules = scoring["rules"]
-    delay_days = rules["delay_days"]
-    base_rate = report.data.positives / max(report.data.labeled_rows, 1)
+    contracts = contract_details(
+        scoring["contracts"],
+        cutoff=scoring["cutoff"],
+        source=scoring["source"],
+        delay_days=scoring["rules"]["delay_days"],
+        base_rate=report.data.positives / max(report.data.labeled_rows, 1),
+    )
+    return PortfolioData(
+        source=scoring["source"],
+        cutoff=date.fromisoformat(scoring["cutoff"]),
+        contracts=contracts,
+        report=report,
+        directory=directory,
+    )
+
+
+def contract_details(
+    records: list[dict], *, cutoff: str, source: str, delay_days: int, base_rate: float
+) -> list[ContractDetail]:
+    """Convierte las fichas del pipeline o de un lote nuevo al contrato de la API."""
     contracts = []
-    for rank, item in enumerate(scoring["contracts"], 1):
+    for rank, item in enumerate(records, 1):
         overdue = item["days_overdue"]
         level = (
             "en mora"
@@ -124,7 +144,7 @@ def _load(directory: Path, _stamp: tuple) -> PortfolioData:
         contracts.append(
             ContractDetail(
                 id_contrato=item["id_contrato"],
-                fecha_corte=scoring["cutoff"],
+                fecha_corte=cutoff,
                 rank=rank,
                 probability=item["probability"],
                 risk_level=level,
@@ -136,7 +156,7 @@ def _load(directory: Path, _stamp: tuple) -> PortfolioData:
                 gps_status=gps.status,
                 days_overdue=overdue,
                 overdue_installments=unpaid,
-                source=scoring["source"],
+                source=source,
                 next_due_date=item["next_due_date"],
                 factors=item["factors"],
                 evidence=[
@@ -152,13 +172,7 @@ def _load(directory: Path, _stamp: tuple) -> PortfolioData:
                 data_quality=item.get("data_quality"),
             )
         )
-    return PortfolioData(
-        source=scoring["source"],
-        cutoff=date.fromisoformat(scoring["cutoff"]),
-        contracts=contracts,
-        report=report,
-        directory=directory,
-    )
+    return contracts
 
 
 def from_payments(
@@ -232,7 +246,7 @@ def from_payments(
 
 
 def _reviews_path(data: PortfolioData) -> Path:
-    return data.directory / "revisiones.json"
+    return (data.reviews_directory or data.directory) / "revisiones.json"
 
 
 def read_reviews(data: PortfolioData) -> dict[str, dict]:

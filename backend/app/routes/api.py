@@ -1,9 +1,10 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from starlette.concurrency import run_in_threadpool
 
 from app.agent import service
+from app.agent.operations import build_plan, report_markdown
 from app.config import Settings, get_settings
 from app.schemas import (
     ChatRequest,
@@ -15,11 +16,12 @@ from app.schemas import (
     Impact,
     ImpactRequest,
     ModelMetrics,
+    Plan,
     Portfolio,
     Review,
     ReviewRequest,
 )
-from app.services import portfolio
+from app.services import batches, portfolio
 from app.services.millennium import HttpMillennium, IntegrationUnavailable, millennium_provider
 from ml.policy import business_rules
 
@@ -50,7 +52,7 @@ async def get_data(settings: Config, provider: Provider) -> portfolio.PortfolioD
                     f"La carpeta de resultados contiene datos '{data.source}' y el modo "
                     f"configurado es '{expected}'."
                 )
-            return data
+            return await run_in_threadpool(batches.active_portfolio, data)
         histories = await provider.histories()
         return portfolio.from_payments(histories, provider.cutoff, directory)
     except (portfolio.PortfolioUnavailable, IntegrationUnavailable) as error:
@@ -187,6 +189,25 @@ def export_alerts(data: Data) -> Response:
 @router.get("/ranking/export", response_class=Response, responses=CSV_RESPONSE)
 def export_ranking(data: Data) -> Response:
     return _download(data, "reportes/ranking_top20.csv", "ranking-top20")
+
+
+@router.get("/plan")
+def plan(data: Data, capacity: Annotated[int | None, Query(ge=1, le=100_000)] = None) -> Plan:
+    if not data.has_model:
+        raise HTTPException(status_code=409, detail="El plan requiere un modelo validado.")
+    return Plan(**build_plan(data, capacity))
+
+
+@router.get("/report/export", response_class=Response)
+def export_report(data: Data) -> Response:
+    suffix = "-simulado" if data.source == "simulado" else ""
+    return Response(
+        report_markdown(data).encode("utf-8-sig"),
+        media_type="text/markdown",
+        headers={
+            "Content-Disposition": f'attachment; filename="informe-{data.cutoff}{suffix}.md"'
+        },
+    )
 
 
 @router.post("/agent/chat")

@@ -322,6 +322,13 @@ class Submission(BaseModel):
     historical_persistence: float | None
 
 
+class Denominator(BaseModel):
+    strategy: str
+    eligible_only: float
+    all_contracts: float
+    eligible_share_marked: float
+
+
 class ModelReport(BaseModel):
     source: Source
     cutoff: date
@@ -343,6 +350,7 @@ class ModelReport(BaseModel):
     trend: list[TrendPoint] = []
     early_delay: EarlyDelay | None = None
     submission: Submission | None = None
+    denominators: list[Denominator] = []
     weekly: list[WeeklyMetric]
     gps_comparison: GpsComparison
     development_cutoffs: list[date]
@@ -385,6 +393,104 @@ class Impact(BaseModel):
 
 
 ShortText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
+
+
+ContractId = Annotated[
+    str, StringConstraints(strip_whitespace=True, pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$")
+]
+DateText = Annotated[str, StringConstraints(strip_whitespace=True, max_length=20)]
+
+
+class UploadedFile(BaseModel):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+    content_base64: Annotated[str, StringConstraints(min_length=1, max_length=11_000_000)]
+
+
+class InstallmentInput(BaseModel):
+    numero_cuota: Annotated[int, Field(ge=1, le=2000)]
+    fecha_vencimiento: DateText
+    fecha_primer_pago: DateText = ""
+    fecha_completada: DateText = ""
+    refinanciada: bool = False
+
+
+class SingleRequest(BaseModel):
+    cutoff: date
+    id_contrato: ContractId
+    cuotas: Annotated[list[InstallmentInput], Field(min_length=1, max_length=520)]
+    gps_file: UploadedFile | None = None
+
+
+class BatchRequest(BaseModel):
+    cutoff: date
+    cuotas: UploadedFile
+    gps: UploadedFile | None = None
+
+
+class Insufficient(BaseModel):
+    id_contrato: str
+    reasons: list[str]
+
+
+class PredictionResult(BaseModel):
+    id: str | None
+    cutoff: date
+    model: str
+    trained_cutoff: date
+    uses_gps: bool
+    contracts: int
+    scored: int
+    in_default: int
+    priority_count: int
+    insufficient: list[Insufficient]
+    warnings: list[str]
+    items: list[ContractDetail]
+
+
+class PredictionInfo(BaseModel):
+    ready: bool
+    source: Source
+    reason: str | None = None
+    model: str | None = None
+    uses_gps: bool = False
+    trained_cutoff: date | None = None
+    min_cutoff: date | None = None
+    max_cutoff: date | None = None
+    min_installments: int = 2
+    active_batch: str | None = None
+    active_cutoff: date | None = None
+
+
+class PlanGroup(BaseModel):
+    perfil: str
+    estrategia: str
+    contratos: int
+    atrasos_esperados: float
+    ejemplos: list[str]
+
+
+class PlanCase(BaseModel):
+    id_contrato: str
+    probabilidad: Probability
+    dias_atraso: int
+    accion: str
+    plazo: str
+
+
+class Plan(BaseModel):
+    capacidad: int
+    elegibles: int
+    fraccion: Probability
+    grupos: list[PlanGroup]
+    atrasos_esperados_cubiertos: float
+    atrasos_esperados_total: float
+    alcance_medido_en_validacion: float | None
+    alcance_regla_en_validacion: float | None
+    mora_vigente: int
+    mora_mas_antigua: list[str]
+    revision_tecnica_gps: list[str]
+    revision_tecnica_total: int
+    primeros: list[PlanCase]
 
 
 class ChatRequest(BaseModel):

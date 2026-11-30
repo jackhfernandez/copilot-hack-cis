@@ -1,5 +1,6 @@
 """Estimadores candidatos: familias, conjuntos de variables, combinación y calibración."""
 
+import os
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -16,7 +17,8 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
 SEED = 42
-THREADS = 8
+# Como máximo la mitad de los núcleos lógicos.
+THREADS = max(1, min(8, (os.cpu_count() or 2) // 2))
 
 FAMILIES = {
     "logistica": "Regresión logística",

@@ -134,6 +134,7 @@ def compare_models(
     log: Callable[[str], None] = lambda _: None,
     weekly: pd.DatetimeIndex | None = None,
     ensemble: bool = True,
+    excluded: dict | None = None,
 ) -> dict:
     """Selecciona en cortes de desarrollo; los cortes finales se informan aparte.
 
@@ -367,7 +368,36 @@ def compare_models(
         uncertainty["nested_vs_rule"] = paired_bootstrap(
             strategies["rule"], nested_scores, rules
         )
+    # Sensibilidad al denominador del 20%: solo elegibles frente a toda la cartera (los ya
+    # morosos cuentan para el cupo, pero nunca se marcan ni suman atrasos nuevos).
+    denominators = []
+    if excluded:
+        pairs = [("regla en prueba", heuristic_scores(features, everything, holdout)),
+                 ("modelo operativo en prueba", test_scores)]
+        if nested_scores is not None:
+            pairs = [("regla (selección anidada)", strategies["rule"]),
+                     ("modelo (selección anidada)", nested_scores), *pairs]
+        for name, frame in pairs:
+            ordered = frame.sort_values(["probability", "id_contrato"], ascending=[False, True])
+            hits = marked = eligible = 0
+            for cutoff, group in ordered.groupby("fecha_corte"):
+                size = priority_size(
+                    len(group) + excluded.get(cutoff, 0), rules.priority_fraction
+                )
+                size = min(size, len(group))
+                hits += int(group.head(size).target.sum())
+                marked += size
+                eligible += len(group)
+            denominators.append(
+                {
+                    "strategy": name,
+                    "eligible_only": recall_at_priority(frame, rules),
+                    "all_contracts": float(hits / frame.target.sum()),
+                    "eligible_share_marked": marked / eligible,
+                }
+            )
     return {
+        "denominators": denominators,
         "table": table,
         "heuristic": heuristic,
         "weekly": weekly_rows,

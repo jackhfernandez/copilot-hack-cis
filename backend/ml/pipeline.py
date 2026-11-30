@@ -1,7 +1,6 @@
 """Orquesta datos → variables → validación → modelo → alertas, CSV y evidencias."""
 
 import json
-from collections import Counter
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -16,10 +15,8 @@ from ml.data import (
     read_official_table,
     weekly_cutoffs,
 )
-from ml.evaluate import priority_size
 from ml.features import (
     GPS_BASE,
-    GPS_FEATURES,
     GPS_NEW,
     PAYMENT_BASE,
     PAYMENT_NEW,
@@ -28,9 +25,10 @@ from ml.features import (
 )
 from ml.gps import load_cache
 from ml.models import CANDIDATES, Calibrated, candidate
-from ml.policy import business_rules, load_policy, recommend
-from ml.predict import EXPLANATIONS, contributions, evaluation_csv, factors
+from ml.policy import business_rules, load_policy
+from ml.predict import EXPLANATIONS, evaluation_csv
 from ml.preprocessing import SNAPSHOT_KEY, BusinessRules, build_target
+from ml.scoring import build_records
 from ml.submission import TEMPLATE_NAME, read_template, submission_text, write_submission
 from ml.train import (
     FEATURE_SETS,
@@ -42,8 +40,6 @@ from ml.train import (
     score_metrics,
 )
 from ml.validation import early_delay_finding
-
-SERIES_DAYS = 56
 
 
 class MissingLabels(Exception):
@@ -120,35 +116,6 @@ def _findings(quality: list[dict], target: pd.Series, features: pd.DataFrame, ru
             }
         )
     return findings
-
-
-def _series(activity: pd.DataFrame, queried: pd.DataFrame, contract: str, cutoff: date) -> list:
-    end = pd.Timestamp(cutoff)
-    days = pd.date_range(end - pd.Timedelta(days=SERIES_DAYS), end - pd.Timedelta(days=1))
-    observed = activity[activity.id_contrato == contract].set_index("fecha")
-    asked = set(queried[queried.id_contrato == contract].fecha)
-    rows = []
-    for day in days:
-        if day in observed.index:
-            row = observed.loc[day]
-            rows.append(
-                {
-                    "date": day.date().isoformat(),
-                    "state": "reportado",
-                    "km": round(float(row.km), 1),
-                    "active_hours": int(row.horas_activas),
-                }
-            )
-        else:
-            rows.append(
-                {
-                    "date": day.date().isoformat(),
-                    "state": "sin señal" if day in asked else "no consultado",
-                    "km": None,
-                    "active_hours": None,
-                }
-            )
-    return rows
 
 
 @dataclass
@@ -352,17 +319,6 @@ def _persistence(data: Dataset) -> float | None:
     return hits / total if total else None
 
 
-def _quality_of(row: pd.Series, gps_state: str) -> dict:
-    notes = []
-    if gps_state != "observada":
-        notes.append("Sin reportes GPS recientes: la estimación se apoya en pagos.")
-    elif row.cobertura_28d < 0.8:
-        notes.append(f"Cobertura GPS parcial ({row.cobertura_28d:.0%} de los días consultados).")
-    if row.cuotas_vencidas < 4:
-        notes.append("Historial de pagos corto (menos de 4 cuotas vencidas).")
-    return {"level": "limitada" if notes else "suficiente", "notes": notes}
-
-
 def run_pipeline(
     installments: pd.DataFrame,
     cache: Path,
@@ -432,6 +388,12 @@ def run_pipeline(
     output.mkdir(parents=True, exist_ok=True)
     if candidates is None:
         candidates = CANDIDATES + optimized_candidates(output)
+    in_default = {
+        moment: int(
+            (features.xs(moment, level="fecha_corte").dias_atraso_actual >= rules.delay_days).sum()
+        )
+        for moment in data.weekly
+    }
     comparison = compare_models(
         features,
         target,
@@ -440,6 +402,7 @@ def run_pipeline(
         candidates=candidates,
         log=log,
         weekly=data.weekly,
+        excluded=in_default,
     )
     final = comparison.pop("final_candidate")
     every = {item.name: item for item in comparison.pop("candidates")}
@@ -499,98 +462,31 @@ def run_pipeline(
         key=lambda row: -merit(row["development"]),
     )[:5]
     now = scoring_features.xs(pd.Timestamp(cutoff), level="fecha_corte", drop_level=False)
+    fitted = [
+        (row["model"], fit(every[row["model"]], features, training, columns, data.weekly))
+        for row in close
+    ]
     alternatives = pd.DataFrame(
-        {
-            row["model"]: fit(
-                every[row["model"]], features, training, columns, data.weekly
-            ).predict_proba(now[columns])[:, 1]
-            for row in close
-        },
+        {name: item.predict_proba(now[columns])[:, 1] for name, item in fitted},
         index=now.index,
     )
     alternatives["operativo"] = probabilities.loc[now.index]
 
     log("Generando explicaciones y gestiones sugeridas")
-    effects = contributions(model, now[columns], features.loc[labeled.index, columns])
-    overdue_now = now.dias_atraso_actual.droplevel("fecha_corte")
-    # Primero lo prevenible (por probabilidad) y después la mora vigente (por antigüedad).
-    eligible = sorted(
-        (item for item in contracts if overdue_now[item] < rules.delay_days),
-        key=lambda item: (-probabilities[item, pd.Timestamp(cutoff)], item),
+    background = features.loc[labeled.index]
+    records, driver_counts, effects = build_records(
+        model,
+        columns,
+        now,
+        background,
+        installments,
+        activity,
+        queried,
+        cutoff,
+        rules,
+        policy,
+        alternatives,
     )
-    ordered = eligible + sorted(
-        (item for item in contracts if overdue_now[item] >= rules.delay_days),
-        key=lambda item: (-overdue_now[item], item),
-    )
-    # La capacidad de gestión preventiva es la fracción sobre los contratos aún prevenibles.
-    priority = set(eligible[: priority_size(len(eligible), rules.priority_fraction)])
-    history = {contract: group for contract, group in installments.groupby("id_contrato")}
-    records, driver_counts = [], Counter()
-    for contract in ordered:
-        key = (contract, pd.Timestamp(cutoff))
-        row = now.loc[key]
-        explained = factors(row, effects.loc[key])
-        rising = [item["group"] for item in explained if item["direction"] == "aumenta"]
-        overdue = int(row.dias_atraso_actual)
-        series = _series(activity, queried, contract, cutoff)
-        recent = series[-rules.lookback_days :]
-        asked = sum(day["state"] != "no consultado" for day in recent)
-        reported = sum(day["state"] == "reportado" for day in recent)
-        gps_state = "no consultada" if not asked else "observada" if reported else "sin reportes"
-        action = recommend(
-            prioritized=contract in priority,
-            days_overdue=overdue,
-            drivers=rising,
-            gps_state=gps_state,
-            rules=rules,
-            policy=policy,
-        )
-        if contract in priority and rising:
-            driver_counts[next(f["label"] for f in explained if f["direction"] == "aumenta")] += 1
-        group = history[contract]
-        past = group[~group.refinanciada & (group.vencimiento < pd.Timestamp(cutoff))]
-        upcoming = group[
-            ~group.refinanciada
-            & (group.vencimiento >= pd.Timestamp(cutoff))
-            & group.completada.isna()
-        ].vencimiento
-        paid = past[past.completada.notna()]
-        records.append(
-            {
-                "id_contrato": contract,
-                "probability": round(float(probabilities[key]), 6),
-                "prioritized": contract in priority,
-                "days_overdue": overdue,
-                "overdue_installments": int(row.cuotas_abiertas),
-                "next_due_date": None if upcoming.empty else upcoming.min().date().isoformat(),
-                "payments": [
-                    {
-                        "due_date": item.vencimiento.date().isoformat(),
-                        "days_late": max(0, int((item.completada - item.vencimiento).days)),
-                    }
-                    for item in paid.tail(20).itertuples()
-                ],
-                "factors": explained,
-                "action": action,
-                "gps": {
-                    "status": gps_state,
-                    "observed_days": reported if asked else None,
-                    "queried_days": asked,
-                    "window_days": rules.lookback_days,
-                },
-                "series": series,
-                "uncertainty": {
-                    "low": round(float(alternatives.loc[key].min()), 6),
-                    "high": round(float(alternatives.loc[key].max()), 6),
-                    "models": int(alternatives.shape[1]),
-                },
-                "data_quality": _quality_of(row, gps_state),
-                "features": {
-                    name: None if pd.isna(row[name]) else round(float(row[name]), 4)
-                    for name in GPS_FEATURES
-                },
-            }
-        )
 
     metadata = {
         "source": source,
@@ -643,8 +539,22 @@ def run_pipeline(
         ],
     }
     scoring = {**metadata, "contracts": records}
+    flagged = [item["probability"] for item in records if item["prioritized"]]
+    # Paquete autosuficiente para puntuar datos nuevos sin reentrenar.
     joblib.dump(
-        {"model": model, "columns": columns, "metadata": metadata}, output / "modelo.joblib"
+        {
+            "model": model,
+            "name": final.name,
+            "columns": columns,
+            "metadata": metadata,
+            "rules": rules,
+            "background": background[columns]
+            .sample(min(500, len(background)), random_state=42)
+            .reset_index(drop=True),
+            "alternatives": fitted,
+            "priority_threshold": min(flagged) if flagged else 1.0,
+        },
+        output / "modelo.joblib",
     )
     _write_json(output / "scoring.json", scoring)
     _write_json(output / "metrics.json", metrics)
