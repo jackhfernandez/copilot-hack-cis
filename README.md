@@ -1,12 +1,22 @@
 # Millennium Copilot
 
-Cobranza preventiva para leasing de vehículos (HACK[CIS] UNI 2026, track Fintech). Estima qué contratos llegarán a **7 o más días de atraso en los 14 días posteriores al corte**, explica por qué y propone una gestión que **una persona debe revisar**.
+**Cobranza preventiva para leasing de vehículos** · HACK[CIS] UNI 2026, track IA & Fintech (Millennium) · licencia MIT
 
-- **Modelo**: compara regresión logística, Random Forest, HistGradientBoosting y CatBoost con validación temporal purgada, priorizando Recall@20%; el mismo estimador se evalúa con y sin GPS.
-- **Agente**: planifica y encadena 11 herramientas de solo lectura, muestra la traza y la evidencia, rechaza sanciones. Funciona con reglas locales o con un LLM local (Ollama).
-- **Producto**: resumen, bandeja (prevención / mora), ficha del contrato con revisión humana, rendimiento, impacto económico y CSV.
+Anticipa qué contratos pasarán a tener **7 o más días de atraso en las próximas dos semanas**, explica por qué y propone una gestión que **una persona aprueba, ajusta o descarta**.
 
-> La demostración usa datos **100% sintéticos**, generados con una relación artificial entre uso y atraso. Sus métricas ejercitan el sistema; no dicen nada sobre la cartera real.
+| Necesidad de cobranzas | Cómo la resuelve |
+| --- | --- |
+| ¿A quién reviso hoy? | Bandeja con el 20% de mayor riesgo entre los contratos aún prevenibles; la mora vigente va aparte |
+| ¿Por qué? | Factores del modelo en lenguaje de negocio, evidencia de pagos y GPS, incertidumbre y calidad de datos |
+| ¿Qué hago? | Acción, canal, plazo y guion desde una política configurable; nunca sanciones ni bloqueos |
+| ¿Se puede confiar? | Validación temporal sin fuga, comparación contra una regla simple y contra solo pagos, intervalos |
+| ¿Cuánto vale? | Simulador con capacidad, costos y efectividad editables, y efectividad mínima para recuperar el costo |
+
+- **Agente**: planifica y encadena 13 herramientas de solo lectura, muestra la traza y la evidencia, rechaza sanciones. Funciona sin LLM; opcionalmente usa un LLM local (Ollama).
+- **Modelos**: regresión logística, Random Forest, Extra Trees, HistGradientBoosting, CatBoost, LightGBM, XGBoost, Optuna y ensamble, con SHAP. Todo en CPU.
+- **Documentación**: [arquitectura](docs/ARQUITECTURA.md) · [metodología](docs/METODOLOGIA.md) · [eliminación de datos](docs/ELIMINACION_DE_DATOS.md) · [checklist de entrega](entregables/CHECKLIST.md) · [progreso](PROGRESO.md)
+
+> La demostración pública usa datos **100% sintéticos**, generados con una relación artificial entre uso y atraso. Sus métricas ejercitan el sistema; no dicen nada sobre la cartera real. Las cifras reales no se versionan.
 
 ## Ejecutar en Windows
 
@@ -16,72 +26,70 @@ Requisitos: Python 3.11+ y Node.js 22+. Desde la raíz, en PowerShell:
 .\run.ps1
 ```
 
-Abre <http://localhost:5173>. La primera vez instala dependencias y entrena la demo (unos minutos).
+Abre <http://localhost:5173>. La primera vez instala dependencias y entrena la demo sintética.
 
-Si Windows indica que la ejecución de scripts está deshabilitada, puedes permitir scripts locales solo en esa ventana (no cambia la configuración del equipo) y volver a ejecutar:
+Si la ejecución de scripts está deshabilitada, permite scripts locales solo en esa ventana:
 
 ```powershell
 Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned
 ```
 
-Con LLM local (`ollama serve` activo y el modelo `qwen2.5:3b` descargado):
-
-```powershell
-.\run.ps1 -IA auto
-```
-
-En Linux/macOS: `cd backend && python -m venv .venv && .venv/bin/pip install -e '.[dev]' && .venv/bin/python -m ml.cli demo && .venv/bin/python -m uvicorn app.main:app` y, en otra terminal, `cd frontend && npm ci && npm run dev`.
+| Script | Para qué |
+| --- | --- |
+| `.\run.ps1` | Demo sintética (`-Regenerar` la vuelve a crear; `-IA auto` usa Ollama) |
+| `.\run.ps1 -Modo real` | Aplicación con los resultados reales, solo en localhost |
+| `.\preparar.ps1` | Instala dependencias y recupera los agregados GPS del respaldo |
+| `.\entrenar.ps1` | Reproduce todo: recuperar, optimizar, entrenar, generar y validar el CSV |
+| `.\pruebas.ps1` | Ruff, Pytest, lint, tipos, build y revisión de privacidad |
+| `.\datos.ps1 <comando>` | Comandos sueltos: `inspeccionar`, `recuperar`, `optimizar`, `entrenar`, `validar-csv` |
 
 ## Datos reales (solo en tu equipo)
 
-En `%USERPROFILE%\millennium-privado` (otra ruta: variable `MILLENNIUM_PRIVATE_DIR`):
+La carpeta privada se define con la variable `MILLENNIUM_DATA_DIR`. Si no existe, se busca `millennium-privado` junto al repositorio o en una carpeta superior.
 
 ```text
 millennium-cuotas-y-pagos-1nov.xlsx
-.env                      MILLENNIUM_API_KEY=...
-                          MILLENNIUM_API_BASE_URL=https://millenniumtracker.com/api/integrations/v1
-estados_semanales.csv     (cuando se entregue)
-evaluacion.csv            (cuando se entregue)
+plantilla_predicciones.csv
+respaldo_gps.zip                      agregados diarios por vehículo (sin puntos ni ubicaciones)
+estados_semanales.csv                 (cuando se entregue)
+evaluacion.csv                        (cuando se entregue)
 ```
 
 ```powershell
-.\datos.ps1 inspeccionar
+$env:MILLENNIUM_DATA_DIR = "C:\ruta\a\millennium-privado"
 ```
 
 ```powershell
-.\datos.ps1 descargar --limite-contratos 3
-```
-
-```powershell
-.\datos.ps1 descargar
-```
-
-```powershell
-.\datos.ps1 entrenar --etiquetas derivadas
+.\entrenar.ps1
 ```
 
 ```powershell
 .\run.ps1 -Modo real
 ```
 
-| Paso | Detalle |
+`entrenar.ps1` usa etiquetas derivadas mientras no exista la tabla oficial; después, `.\entrenar.ps1 -Etiquetas oficiales`. No descarga GPS. La descarga por API (`.\datos.ps1 descargar`) y el notebook de [`kaggle/`](kaggle/) quedan como alternativa y no son necesarios.
+
+| Salida en `salidas\` | Contenido |
 | --- | --- |
-| `inspeccionar` | Muestra hojas, columnas y qué tablas oficiales faltan. No imprime registros. |
-| `descargar` | Incremental y reanudable; 120 peticiones/min por defecto (`--por-minuto`, límite compartido 240); respeta `Retry-After`. Unas 4 500 peticiones para 498 unidades (aprox. 40 min). Que **una sola persona del equipo** descargue a la vez. |
-| `entrenar` | Sin `estados_semanales` se detiene. `--etiquetas derivadas` reconstruye etiquetas desde la planilla y marca todo como provisional. Salidas en `millennium-privado\salidas`. |
+| `entrega\predicciones_millennium.csv` | **Entrega oficial**: columnas, filas y orden de la plantilla |
+| `reportes\ranking_top20.csv` | Ranking interno del 20% de mayor riesgo |
+| `reportes\variante_mora.csv` | Variante del tratamiento de contratos ya en mora |
+| `alertas.csv` | Motivo y acción por contrato en alerta o en mora |
+| `metrics.json`, `quality.json`, `scoring.json`, `optimizacion.json`, `modelo.joblib` | Evidencia y modelo |
 
-Salidas: `predicciones.csv` (`id_contrato, fecha_corte, prob_atraso`, todas las filas de `evaluacion` en su orden), `alertas.csv` (motivo y acción), `metrics.json`, `quality.json`, `scoring.json`, `modelo.joblib`.
+## Generar entregables
 
-## Entrenar en Kaggle (autorizado por Millennium)
+Con la demo en marcha (`.\run.ps1`) y las dependencias de `pip install -e ".\backend[entregables]"` (usa Microsoft Edge y `ffmpeg`):
 
-[`kaggle/millennium_copilot_kaggle.ipynb`](kaggle/millennium_copilot_kaggle.ipynb) descarga el GPS por lotes guardando solo agregados diarios, entrena y exporta un `.zip`.
+```powershell
+backend\.venv\Scripts\python.exe entregables\video.py --salida "$env:MILLENNIUM_DATA_DIR\entregables"
+```
 
-1. Dataset **privado** con el Excel (y `estados_semanales.csv`, `evaluacion.csv` si existen).
-2. Importa el notebook, mantenlo privado, activa *Internet*, añade el dataset y el secreto `MILLENNIUM_API_KEY`.
-3. *Run All* con `PRUEBA_UNIDADES = 3`; luego `0` (y `ETIQUETAS_DERIVADAS = True` si faltan los estados).
-4. Extrae el `.zip` en `millennium-privado\salidas` y ejecuta `.un.ps1 -Modo real`.
+```powershell
+backend\.venv\Scripts\python.exe entregables\laminas.py --metricas "$env:MILLENNIUM_DATA_DIR\salidas\metrics.json" --capturas "$env:MILLENNIUM_DATA_DIR\entregables\capturas" --salida "$env:MILLENNIUM_DATA_DIR\entregables\millennium_copilot.pdf"
+```
 
-Si cambias código en `backend/` o `politica.json`, regenera con `python kaggle/build_notebook.py`. No subas el notebook con salidas.
+El video solo se graba en modo demo. Las láminas usan cifras agregadas y se guardan fuera del repositorio.
 
 ## Reglas de negocio
 
@@ -89,27 +97,25 @@ Todo se ajusta en [`backend/config/politica.json`](backend/config/politica.json)
 
 ## Método y resguardos
 
-- **Corte temporal**: variables solo con eventos estrictamente anteriores al corte (hay prueba automática). Los entrenamientos de validación usan etiquetas cuyo horizonte terminó antes del corte evaluado; con `evaluacion` oficial se purga todo lo que alcance su primer corte.
-- **GPS faltante**: un día sin reportes no genera actividad (no es 0 km); la cobertura distingue "sin señal" de "no consultado".
-- **Unidades**: odómetro leído con su unidad (km o m); distancia por odómetro diario y, si no es utilizable, velocidad × intervalos de hasta 5 min. No se usa `ignition`.
-- **Privacidad**: la caché descarta coordenadas, direcciones y códigos de unidad; la API solo acepta `localhost`; el `.env` privado se lee solo en modo real.
-- **Selección**: se elige con cortes de desarrollo; los de prueba se informan aparte, junto a una regla sin ML y un intervalo bootstrap de la mejora con GPS.
+Resumen; detalle en [docs/METODOLOGIA.md](docs/METODOLOGIA.md).
+
+- **Corte temporal**: variables solo con hechos anteriores al corte (con pruebas automáticas); el ajuste solo usa horizontes ya concluidos.
+- **GPS faltante**: un día sin reportes no es 0 km; la cobertura es una variable aparte.
+- **Selección**: en cortes de desarrollo; los de prueba ya se examinaron y no son una evaluación independiente.
+- **Privacidad**: sin coordenadas ni códigos de unidad en los agregados; la API solo acepta `localhost`.
 
 ### Limitaciones conocidas
 
-- La marca "Refinanciada" del Excel refleja el estado al 1 de noviembre; excluir esas cuotas en cortes anteriores puede introducir sesgo.
-- Con el GPS del 31 ago al 1 nov quedan pocos cortes etiquetados: las métricas tienen alta varianza.
-- Las etiquetas derivadas no equivalen a `estados_semanales`.
-- No hay autenticación: no publiques la aplicación en una red.
+- Etiquetas derivadas: no equivalen a `estados_semanales`.
+- Pocas semanas con GPS (31 ago – 1 nov): alta varianza; el aporte del GPS puede no ser concluyente.
+- La planilla muestra la fecha de vencimiento vigente: una reprogramación posterior a un corte no se detecta.
+- Cómo puntuar contratos ya en mora debe confirmarlo Millennium (`entrega.mora_vigente`).
+- Sin autenticación: no publiques la aplicación en una red con datos reales.
 
 ## Verificación
 
 ```powershell
-cd backend; .venv\Scripts\python.exe -m ruff check .; .venv\Scripts\python.exe -m pytest -q
-```
-
-```powershell
-cd frontend; npm.cmd run lint; npm.cmd run typecheck; npm.cmd run build
+.\pruebas.ps1
 ```
 
 ## Estructura
@@ -124,4 +130,8 @@ Contrato de la API: `backend/app/schemas.py` ↔ `frontend/src/types/api.ts`; do
 
 ## Cierre del evento
 
-Elimina `millennium-privado` (datos, caché GPS, salidas, claves) y cualquier copia según las indicaciones de Millennium. Git ignora `data/`, `artifacts/`, `.env`, Excel, CSV y modelos.
+Sigue [docs/ELIMINACION_DE_DATOS.md](docs/ELIMINACION_DE_DATOS.md). Git ignora datos, salidas, `.env`, Excel, CSV y modelos.
+
+## Licencia
+
+[MIT](LICENSE).

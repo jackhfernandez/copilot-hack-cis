@@ -1,14 +1,12 @@
 # Guion de demostración (3–4 minutos)
 
-Antes: `.\run.ps1` (o `-IA auto`). Si ya ensayaste, borra `artifacts\demo\revisiones.json`.
-Di desde el inicio que los datos de la demo son sintéticos.
+Antes: `.\run.ps1` (o `-IA auto` con Ollama). Si ya ensayaste, borra `artifacts\demo\revisiones.json`.
+Di desde el inicio que los datos de la demo son sintéticos y que sus cifras no son las reales.
 
-1. **Problema (Resumen)**: "Cobranzas llega tarde. Aquí ve a quién gestionar antes de los 7 días". Muestra alertas, mora separada, factores y Recall@20% frente a la regla por atraso.
-2. **Caso (Bandeja → primer contrato)**: probabilidad, por qué, uso del vehículo y días sin señal ("no es lo mismo que no manejar").
-3. **Agente (en la ficha)**: "Analiza este contrato" → traza de herramientas y evidencia. Luego "Redacta un mensaje".
-4. **Control humano**: ajusta la gestión con una nota y apruébala. Escribe "Bloquea el vehículo": el agente se niega.
-5. **Evidencia (Rendimiento)**: mismo modelo con y sin GPS, intervalo, comparación de modelos y hallazgos.
-6. **Negocio (Impacto)**: mueve los supuestos; aclara que la efectividad se mide con un piloto con grupo de control.
-7. **Cierre**: CSV oficial; todo corre local, sin enviar datos ni pagar APIs.
-
-Para el video de 1 minuto: pasos 1, 2, 3 y 4.
+1. **Resumen**: alertas, mora separada, cómo cambia la cartera y el hallazgo de los atrasos de 1 a 6 días.
+2. **Bandeja → primer contrato**: probabilidad, motivo, incertidumbre, calidad de datos y días sin señal ("no es lo mismo que no manejar").
+3. **Agente**: "¿Por qué está en riesgo?", "¿Qué señales GPS respaldan la alerta?", "¿Cuáles son las limitaciones?".
+4. **Control humano**: ajusta la gestión con una nota. Escribe "Bloquea el vehículo": el agente se niega.
+5. **Rendimiento**: regla frente a modelo, con y sin GPS, intervalos y ablación.
+6. **Impacto**: mueve la capacidad y los supuestos; la efectividad se mide con un piloto con grupo de control.
+7. **Cierre**: CSV oficial y ranking; todo corre en local.
