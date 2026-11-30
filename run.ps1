@@ -1,28 +1,19 @@
 # Instala lo necesario y levanta Millennium Copilot.
 #   .\run.ps1                 Demostracion con datos sinteticos
-#   .\run.ps1 -Modo real      Datos de %USERPROFILE%\millennium-privado (solo localhost)
+#   .\run.ps1 -Modo real      Datos de MILLENNIUM_DATA_DIR (solo localhost)
 #   .\run.ps1 -IA auto        Usa el LLM local de Ollama si esta activo
 param(
     [ValidateSet("demo", "real")] [string] $Modo = "demo",
     [ValidateSet("local", "auto", "ollama")] [string] $IA = "local",
     [switch] $Regenerar
 )
-$ErrorActionPreference = "Stop"
-$root = $PSScriptRoot
-$python = Join-Path $root "backend\.venv\Scripts\python.exe"
-
-function Assert-Success([string] $step) {
-    if ($LASTEXITCODE -ne 0) { throw "Fallo: $step" }
-}
-
-if (-not (Test-Path $python)) {
-    Write-Host "Creando entorno de Python..."
-    py -3 -m venv (Join-Path $root "backend\.venv"); Assert-Success "crear venv (instala Python 3.11+)"
-    & $python -m pip install -q -e "$root\backend[dev]"; Assert-Success "instalar dependencias de Python"
-}
-if (-not (Test-Path (Join-Path $root "frontend\node_modules"))) {
-    Write-Host "Instalando dependencias web..."
-    npm.cmd --prefix "$root\frontend" ci --no-audit --no-fund; Assert-Success "npm ci"
+. (Join-Path $PSScriptRoot "comun.ps1")
+Initialize-Entorno
+if ($Modo -eq "real") {
+    $env:MILLENNIUM_DATA_DIR = Get-DataDir
+    if (-not (Test-Path (Join-Path $env:MILLENNIUM_DATA_DIR "salidas\scoring.json"))) {
+        throw "Aun no hay resultados reales. Ejecuta primero .\entrenar.ps1"
+    }
 }
 
 $previousMode = $env:MILLENNIUM_API_MODE
