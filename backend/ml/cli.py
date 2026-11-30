@@ -182,6 +182,66 @@ def download(arguments) -> None:
         )
 
 
+def aggregated_telemetry(directory: Path, contracts: list[str]):
+    """Agregados diarios recuperados del respaldo (no requieren la API)."""
+    from ml.batch import load_aggregates
+
+    folder = directory / "agregados_gps"
+    if not any(folder.glob("*.json.gz")):
+        return None
+    return load_aggregates(folder, contracts)
+
+
+def optimize(arguments) -> None:
+    from ml.data import load_installments
+    from ml.optimize import run_optimization
+    from ml.pipeline import prepare_dataset
+
+    config = settings()
+    directory = private_dir()
+    output = Path(arguments.salida or directory / "salidas")
+    installments, codes = load_installments(workbook_path(config))
+    data = prepare_dataset(
+        installments,
+        directory / "gps_cache",
+        cutoff=config.millennium_cutoff_date,
+        official=directory,
+        allow_derived=arguments.etiquetas == "derivadas",
+        telemetry=aggregated_telemetry(directory, sorted(codes)),
+    )
+    run_optimization(data, output, minutes=arguments.minutos, restart=arguments.reiniciar)
+
+
+def recover(_arguments) -> None:
+    from ml.restore import restore
+
+    directory = private_dir()
+    if not directory.is_dir():
+        raise SystemExit(f"No existe la carpeta privada: {directory}")
+    for name, result in restore(directory).items():
+        if result is None:
+            print(f"  {name}: no encontrado (se omite)")
+        else:
+            print(f"  {name}: {result['added']} extraídos, {result['kept']} ya existían")
+    total = len(list((directory / "agregados_gps").glob("*.json.gz")))
+    print(f"Agregados GPS disponibles: {total} (no se usa la API)")
+
+
+def validate(arguments) -> None:
+    from ml.policy import load_policy
+    from ml.submission import TEMPLATE_NAME, check_submission
+
+    directory = private_dir()
+    submission = Path(
+        arguments.archivo or directory / "salidas" / "entrega" / "predicciones_millennium.csv"
+    )
+    mapping = load_policy()["tablas_oficiales"]["plantilla"]
+    problems = check_submission(directory / TEMPLATE_NAME, submission, mapping)
+    if problems:
+        raise SystemExit("CSV NO VÁLIDO:\n  " + "\n  ".join(problems))
+    print(f"CSV válido frente a la plantilla: {submission}")
+
+
 def train(arguments) -> None:
     from ml.data import load_installments
     from ml.pipeline import MissingLabels, run_pipeline
@@ -189,7 +249,7 @@ def train(arguments) -> None:
     config = settings()
     directory = private_dir()
     output = Path(arguments.salida or directory / "salidas")
-    installments, _ = load_installments(workbook_path(config))
+    installments, codes = load_installments(workbook_path(config))
     try:
         metrics = run_pipeline(
             installments,
@@ -199,6 +259,7 @@ def train(arguments) -> None:
             source="real",
             official=directory,
             allow_derived=arguments.etiquetas == "derivadas",
+            telemetry=aggregated_telemetry(directory, sorted(codes)),
         )
     except MissingLabels as error:
         raise SystemExit(str(error)) from None
@@ -266,6 +327,16 @@ def main(argv: list[str] | None = None) -> None:
     sub.add_argument("--etiquetas", choices=["oficiales", "derivadas"], default="oficiales")
     sub.add_argument("--salida")
     sub.set_defaults(run=train)
+    sub = commands.add_parser("optimizar")
+    sub.add_argument("--etiquetas", choices=["oficiales", "derivadas"], default="oficiales")
+    sub.add_argument("--minutos", type=float, default=24)
+    sub.add_argument("--reiniciar", action="store_true")
+    sub.add_argument("--salida")
+    sub.set_defaults(run=optimize)
+    commands.add_parser("recuperar").set_defaults(run=recover)
+    sub = commands.add_parser("validar-csv")
+    sub.add_argument("--archivo")
+    sub.set_defaults(run=validate)
     arguments = parser.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")

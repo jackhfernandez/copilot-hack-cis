@@ -27,6 +27,8 @@ COLUMNS = (
     "Fecha en que se completó",
     "Comentario",
 )
+# Columna opcional: permite saber qué pagos parciales ya se conocían en cada corte.
+FIRST_PAYMENT = "Fecha del primer pago"
 
 
 class WorkbookUnavailable(Exception):
@@ -39,6 +41,7 @@ class Installment:
     due_date: date
     completed: date | None
     refinanced: bool
+    first_payment: date | None = None
 
 
 @dataclass(frozen=True)
@@ -87,7 +90,8 @@ def _read_rows(path: Path) -> dict[str, dict[int, Installment]]:
             rows = workbook[SHEET].values
             headers = next(rows, ())
             indices = [headers.index(name) for name in COLUMNS]
-            return _parse_rows(rows, indices)
+            first = headers.index(FIRST_PAYMENT) if FIRST_PAYMENT in headers else None
+            return _parse_rows(rows, indices, first)
         finally:
             workbook.close()
 
@@ -100,7 +104,7 @@ def _decode_workbook(data: bytes) -> bytes:
 
 
 def _parse_rows(
-    rows: Iterable[tuple[object, ...]], indices: list[int]
+    rows: Iterable[tuple[object, ...]], indices: list[int], first: int | None = None
 ) -> dict[str, dict[int, Installment]]:
     contracts: dict[str, dict[int, Installment]] = defaultdict(dict)
     unit_owner: dict[str, str] = {}
@@ -127,7 +131,16 @@ def _parse_rows(
             completed = None
         if isinstance(due, datetime):
             due = due.date()
-        installment = Installment(code, due, completed, note == "Refinanciada")
+        paid = None if first is None else row[first]
+        if isinstance(paid, datetime):
+            paid = paid.date()
+        installment = Installment(
+            code,
+            due,
+            completed,
+            note == "Refinanciada",
+            paid if isinstance(paid, date) else None,
+        )
         history = contracts[contract]
         if unit_owner.setdefault(code, contract) != contract:
             raise ValueError("La unidad está asociada a más de un contrato.")

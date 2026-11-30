@@ -11,9 +11,19 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def private_dir() -> Path:
-    """Carpeta local fuera del repositorio para claves, datos y salidas reales."""
-    configured = os.environ.get("MILLENNIUM_PRIVATE_DIR")
-    return Path(configured) if configured else Path.home() / "millennium-privado"
+    """Carpeta local fuera del repositorio para claves, datos y salidas reales.
+
+    Orden: variable MILLENNIUM_DATA_DIR, la antigua MILLENNIUM_PRIVATE_DIR y, si no, la primera
+    carpeta `millennium-privado` junto al repositorio o en una carpeta superior.
+    """
+    configured = os.environ.get("MILLENNIUM_DATA_DIR") or os.environ.get("MILLENNIUM_PRIVATE_DIR")
+    if configured:
+        return Path(configured)
+    for parent in ROOT.parents:
+        candidate = parent / "millennium-privado"
+        if candidate.is_dir():
+            return candidate
+    return ROOT.parent / "millennium-privado"
 
 
 class Settings(BaseSettings):

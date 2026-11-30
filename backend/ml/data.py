@@ -17,15 +17,27 @@ def load_installments(path: Path) -> tuple[pd.DataFrame, dict[str, str]]:
     rows, codes = [], {}
     for contract, installments in contracts.items():
         for number, item in installments.items():
-            rows.append((contract, number, item.due_date, item.completed, item.refinanced))
+            rows.append(
+                (
+                    contract,
+                    number,
+                    item.due_date,
+                    item.completed,
+                    item.refinanced,
+                    item.first_payment,
+                )
+            )
             codes[contract] = item.code
-    return clean_installments(pd.DataFrame(rows, columns=INSTALLMENT_COLUMNS)), codes
+    frame = pd.DataFrame(rows, columns=[*INSTALLMENT_COLUMNS, "primer_pago"])
+    return clean_installments(frame), codes
 
 
 def clean_installments(frame: pd.DataFrame) -> pd.DataFrame:
-    frame = frame[INSTALLMENT_COLUMNS].copy()
+    if "primer_pago" not in frame.columns:
+        frame = frame.assign(primer_pago=pd.NaT)
+    frame = frame[[*INSTALLMENT_COLUMNS, "primer_pago"]].copy()
     frame["id_contrato"] = frame["id_contrato"].astype(str).str.strip()
-    for column in ("vencimiento", "completada"):
+    for column in ("vencimiento", "completada", "primer_pago"):
         frame[column] = pd.to_datetime(frame[column]).dt.normalize()
     frame = frame.drop_duplicates()
     if frame["vencimiento"].isna().any():
