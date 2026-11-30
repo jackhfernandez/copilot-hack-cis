@@ -1,14 +1,17 @@
 """LLM local con llamadas a herramientas (Ollama). Solo se admite un servidor en este equipo."""
 
 import json
+import os
 import re
 
 import httpx
 
 from app.agent.planner import plain
 from app.agent.tools import TOOLS, Session, ToolError
+from app.agent.verify import for_model, unsupported_numbers
 
-DEFAULT_MODEL = "qwen2.5:3b"
+# Elegido con `python -m app.agent.evaluate` frente a qwen2.5:3b (ver docs/AGENTE.md).
+DEFAULT_MODEL = "qwen3:1.7b"
 MAX_ROUNDS = 4
 MAX_TOOL_CALLS = 8
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
@@ -21,7 +24,14 @@ Reglas obligatorias:
 - Describe el uso del vehículo y su contrato; nunca juzgues la conducta personal del titular.
 - Nunca propongas bloquear o apagar el vehículo, cobrar sanciones ni acciones automáticas.
 - La acción recomendada es la que devuelve accion_recomendada y requiere revisión humana.
-- No des ubicaciones ni inventes información."""
+- No des ubicaciones ni inventes información.
+- Copia las cifras tal como vienen; no calcules ni redondees por tu cuenta.
+Qué herramienta usar:
+- a quién revisar hoy: listar_prioridades; plan o capacidad: plan_cobranza
+- por qué un contrato: explicar_riesgo; GPS: actividad_gps; qué hacer: accion_recomendada
+- varios contratos: comparar_contratos; escenarios o dinero: comparar_escenarios
+- cambio de la cartera: tendencia_cartera; resultado del 20%: resultado_priorizacion
+- limitaciones: limitaciones_prediccion; informe: informe_ejecutivo"""
 
 SANCTION = re.compile(r"\b(bloque\w*|apag\w*|inmoviliz\w*|embarg\w*|incaut\w*|multar\w*|multas?)\b")
 NEGATION = re.compile(r"\b(no|nunca|ni|sin|prohib\w*|evit\w*)\b")
@@ -59,6 +69,7 @@ def answer(
     messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}]
     schemas = [tool.schema(name) for name, tool in TOOLS.items()]
     calls = 0
+    seen: list = [question, selected]
     try:
         with httpx.Client(
             base_url=url,
@@ -71,8 +82,16 @@ def answer(
                     "model": model,
                     "messages": messages,
                     "stream": False,
-                    "options": {"temperature": 0.1, "num_ctx": 8192, "num_predict": 500},
+                    "options": {
+                        "temperature": 0.1,
+                        "num_ctx": 8192,
+                        "num_predict": 500,
+                        # Como máximo la mitad de los hilos del equipo.
+                        "num_thread": max(1, (os.cpu_count() or 2) // 2),
+                    },
                 }
+                if model.startswith("qwen3"):
+                    payload["think"] = False
                 if round_number < MAX_ROUNDS and calls < MAX_TOOL_CALLS:
                     payload["tools"] = schemas
                 response = client.post("api/chat", json=payload)
@@ -95,11 +114,13 @@ def answer(
                         result = session.call(function.get("name", ""), arguments)
                     except ToolError as error:
                         result = {"error": str(error)}
+                    shown = for_model(result)
+                    seen.append(shown)
                     messages.append(
                         {
                             "role": "tool",
                             "tool_name": function.get("name", ""),
-                            "content": json.dumps(result, ensure_ascii=False, default=str)[:5000],
+                            "content": json.dumps(shown, ensure_ascii=False, default=str)[:6000],
                         }
                     )
     except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError) as error:
@@ -109,4 +130,8 @@ def answer(
         raise LocalModelUnavailable("El modelo local respondió sin consultar evidencia.")
     if breaks_policy(text):
         raise LocalModelUnavailable("La respuesta del modelo local incumplía la política.")
+    if unsupported_numbers(text, seen):
+        raise LocalModelUnavailable(
+            "La respuesta del modelo local contenía cifras que no salen de las herramientas."
+        )
     return text

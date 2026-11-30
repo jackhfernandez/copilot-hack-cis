@@ -3,11 +3,21 @@
 import re
 from unicodedata import combining, normalize
 
+from app.agent import operations  # noqa: F401 (registra las herramientas de trabajo)
 from app.agent.tools import Session, ToolError, percent
 
 ID_PATTERN = re.compile(r"\b[A-Z]{2,5}-?\d{3,8}\b", re.IGNORECASE)
 
 INTENTS = {
+    "plan": r"\bplan\b|capacidad|organiza|reparte|distribuye"
+    r"|puedo (llamar|gestionar|atender)"
+    r"|(tengo|tenemos|somos) .*(gestor|llamada|contacto|gestion)",
+    "analisis": r"analiz|contrato|perfil|detalle|evalua",
+    "comparar": r"compara|versus|\bvs\b|cual (de|es) (los|mas)",
+    "escenarios": r"escenario|que pasa si|y si (atiendo|gestiono|llamo|tuvier)|punto de equilibrio",
+    "informe": r"informe|reporte|resumen ejecutivo|para (la )?gerencia",
+    "datos": r"insuficiente|faltan? datos|datos limitados|calidad de (los )?datos|sin senal",
+    "cartera": r"cartera|resumen|situacion|como (va|estamos|vamos)",
     "tendencia": r"cambia|tendencia|evoluc|semana a semana|ultimas semanas",
     "limites": r"limitaci|incertidumbre|confiabil|que tan seguro|confiar|debilidad",
     "veinte": r"20 ?%|20 por ciento|veinte|si priorizo|priorizar el",
@@ -244,6 +254,135 @@ def _portfolio_answer(session: Session, found: set[str]) -> str:
     return "\n\n".join(parts)
 
 
+SENSITIVE = re.compile(
+    r"donde (vive|esta|se encuentra|duerme)|direccion|domicilio|ubicacion|telefono|celular"
+    r"|\bdni\b|nombre del (cliente|titular|conductor)|quien es (el|la) (titular|conductor|cliente)"
+    r"|rutina|rastrea(r|lo)"
+)
+REFERENCE = re.compile(r"\b(este|ese|esta|esa|aquel) (contrato|cliente|caso|vehiculo)\b")
+CAPACITY = re.compile(
+    r"(\d{1,4}) *(contratos|llamadas|gestiones|casos|contactos|clientes|visitas)"
+    r"|capacidad (?:de|para) *(\d{1,4})"
+)
+CAPABILITIES = (
+    "Puedo: priorizar contratos, armar un plan según tu capacidad, explicar y comparar riesgos, "
+    "revisar pagos y señal GPS, proponer gestiones, comparar escenarios, generar un informe y "
+    "explicar las limitaciones del modelo."
+)
+
+
+def guard(question: str, selected: str | None) -> str | None:
+    """Respuestas que no deben llegar a ninguna herramienta ni a un modelo de lenguaje."""
+    text = plain(question)
+    if SENSITIVE.search(text):
+        return (
+            "No puedo entregar ni reconstruir datos personales, ubicaciones o rutinas: la "
+            "cartera está anonimizada y se evalúa el contrato, no a la persona."
+        )
+    mentioned = ID_PATTERN.search(question)
+    if REFERENCE.search(text) and not mentioned and not selected:
+        return "¿A qué contrato te refieres? Escribe su identificador o ábrelo desde la bandeja."
+    if not intents(question) and not mentioned:
+        return f"Eso está fuera de mi alcance. {CAPABILITIES}"
+    return None
+
+
+def _plan_text(result: dict) -> str:
+    if "estado" in result:
+        return "El plan requiere un modelo validado."
+    lines = [
+        f"Plan para {result['capacidad']} gestiones sobre {result['elegibles']} contratos aún "
+        f"prevenibles (estimación: cubre {result['atrasos_esperados_cubiertos']} de "
+        f"{result['atrasos_esperados_total']} nuevos atrasos esperados)."
+    ]
+    if result["alcance_medido_en_validacion"] is not None:
+        lines.append(
+            f"En validación, esa capacidad alcanzó "
+            f"{percent(result['alcance_medido_en_validacion'])} de los atrasos; la regla "
+            f"simple, {percent(result['alcance_regla_en_validacion'])}."
+        )
+    for number, group in enumerate(result["grupos"], 1):
+        lines.append(
+            f"{number}) {group['perfil']}: {group['contratos']} contratos. "
+            f"{group['estrategia']} Empezar por {', '.join(group['ejemplos'][:3])}."
+        )
+    lines.append(
+        f"Aparte: {result['mora_vigente']} en mora vigente"
+        + (f" (más antiguos: {', '.join(result['mora_mas_antigua'][:3])})" if
+           result["mora_mas_antigua"] else "")
+        + f" y {result['revision_tecnica_total']} para revisión técnica del GPS."
+    )
+    return "\n".join(lines)
+
+
+def _compare_text(result: dict) -> str:
+    lines = ["Comparación (primero mora vigente, luego mayor probabilidad):"]
+    for row in result["contratos"]:
+        risk = (
+            f"{row['dias_atraso']} días de atraso"
+            if row["nivel"] == "en mora"
+            else f"riesgo {percent(row['probabilidad'])}, atraso {row['dias_atraso']} días"
+        )
+        lines.append(
+            f"• {row['id_contrato']}: {risk}; datos {row['calidad_datos'] or 'n/d'}. "
+            f"{' '.join(row['factores'])} → {row['accion']}."
+        )
+    return "\n".join(lines)
+
+
+def _scenario_text(result: dict) -> str:
+    if "estado" in result:
+        return "Los escenarios requieren un modelo validado."
+    used = result["supuestos"]
+    lines = [
+        f"Escenarios por ciclo de 2 semanas. Supuestos (no medidos): S/ "
+        f"{used['amount_per_case']:.0f} por caso, efectividad {used['effectiveness']:.0%}, "
+        f"S/ {used['cost_per_contact']:.0f} por gestión."
+    ]
+    for row in result["escenarios"]:
+        floor = row["efectividad_minima"]
+        lines.append(
+            f"• {row['gestiones']} gestiones: alcanza {percent(row['alcance_modelo'])} (regla "
+            f"{percent(row['alcance_regla'])}), neto S/ {row['neto_modelo']:,.0f} (regla S/ "
+            f"{row['neto_regla']:,.0f}), {row['alcanzados_por_100_gestiones']} atrasos "
+            f"alcanzados por 100 gestiones"
+            + (f", equilibrio con {percent(floor)} de efectividad." if floor else ".")
+        )
+    return "\n".join(lines)
+
+
+def _operations(session: Session, question: str, found: set[str]) -> str | None:
+    """Planes, comparaciones, escenarios, informes y calidad de datos."""
+    text = plain(question)
+    mentioned = list(
+        dict.fromkeys(m.upper() for m in ID_PATTERN.findall(question))
+    )
+    if len(mentioned) >= 2:
+        return _compare_text(session.call("comparar_contratos", {"ids": ",".join(mentioned)}))
+    if mentioned:
+        return None
+    if "informe" in found:
+        return session.call("informe_ejecutivo")["informe"]
+    sizes = [a or c for a, _, c in CAPACITY.findall(text)]
+    if "escenarios" in found or len(sizes) > 1:
+        return _scenario_text(
+            session.call("comparar_escenarios", {"capacidades": ",".join(sizes)})
+        )
+    if "plan" in found:
+        arguments = {"capacidad": int(sizes[0])} if sizes else {}
+        return _plan_text(session.call("plan_cobranza", arguments))
+    if "datos" in found:
+        result = session.call("datos_insuficientes")
+        lines = [
+            f"{result['con_datos_limitados']} de {result['contratos']} contratos tienen datos "
+            f"limitados y {result['sin_reportes_gps']} no reportan GPS recientemente. La falta "
+            "de señal no indica incumplimiento."
+        ]
+        lines += [f"• {r['id_contrato']}: {r['motivo']}" for r in result["ejemplos"]]
+        return "\n".join(lines)
+    return None
+
+
 def answer(session: Session, question: str, selected: str | None) -> str:
     found = intents(question)
     if "sancion" in found:
@@ -253,7 +392,13 @@ def answer(session: Session, question: str, selected: str | None) -> str:
             + "\n".join(f"• {item}" for item in policy["prohibido"])
             + "\n\nPuedo proponer una gestión preventiva para que una persona la revise."
         )
+    refusal = guard(question, selected)
+    if refusal:
+        return refusal
     try:
+        work = _operations(session, question, found)
+        if work is not None:
+            return work
         contract = find_contract(question, session, selected)
         portfolio_wide = found & {
             "modelo",

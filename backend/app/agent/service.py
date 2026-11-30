@@ -25,8 +25,11 @@ def respond(data: PortfolioData, request: ChatRequest, settings: Settings) -> Ch
     mode = request.engine or settings.ai_provider
     session = Session(data)
     engine, fallback, text = "local", None, None
-    # Las solicitudes de sanción se rechazan por reglas, sin pasar por el LLM.
-    if mode in ("auto", "ollama") and "sancion" not in planner.intents(request.question):
+    # Sanciones, datos personales, ambigüedad y fuera de alcance se resuelven por reglas.
+    ruled = "sancion" in planner.intents(request.question) or planner.guard(
+        request.question, selected
+    )
+    if mode in ("auto", "ollama") and not ruled:
         model = settings.ai_model or ollama.DEFAULT_MODEL
         try:
             text = ollama.answer(
@@ -42,7 +45,7 @@ def respond(data: PortfolioData, request: ChatRequest, settings: Settings) -> Ch
         except ollama.LocalModelUnavailable as error:
             session = Session(data)
             if mode == "ollama":
-                fallback = f"{error} Respuesta generada por el planificador local."
+                fallback = f"{error} Respuesta generada por reglas, no por el modelo."
     if text is None:
         text = planner.answer(session, request.question, selected)
     notes = limitations(data, session)
@@ -50,7 +53,9 @@ def respond(data: PortfolioData, request: ChatRequest, settings: Settings) -> Ch
         notes.insert(0, fallback)
     if engine != "local":
         notes.insert(
-            0, "Texto redactado por un modelo local pequeño: contrástalo con la evidencia."
+            0,
+            "Texto redactado por un modelo local pequeño: las cifras se verificaron contra las "
+            "herramientas, pero contrasta la interpretación con la evidencia.",
         )
     return ChatResponse(
         answer=text,

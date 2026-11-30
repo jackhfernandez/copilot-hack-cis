@@ -162,7 +162,7 @@ def test_unreachable_llm_falls_back_to_local_planner(demo):
     reply = client.post(
         "/api/agent/chat", json={"question": "Plan de hoy", "engine": "ollama"}
     ).json()
-    assert reply["engine"] == "local" and "planificador local" in reply["limitations"][0]
+    assert reply["engine"] == "local" and "generada por reglas" in reply["limitations"][0]
 
 
 def test_results_never_cross_between_demo_and_real(demo):
