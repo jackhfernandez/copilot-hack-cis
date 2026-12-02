@@ -79,3 +79,7 @@ venv/
 
 # Notebook generado sin salidas ni datos (kaggle/build_notebook.py)
 !/kaggle/millennium_copilot_kaggle.ipynb
+
+# Unicos datos reales autorizados en el repositorio: los dos CSV oficiales
+!/predicciones/predicciones_contrato.csv
+!/predicciones/predicciones_cuota.csv
