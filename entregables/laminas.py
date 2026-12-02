@@ -65,7 +65,7 @@ def picture(folder: Path, name: str) -> str:
     return f'<img src="data:image/png;base64,{data}">'
 
 
-def build(m: dict, shots: Path, extra: Path) -> str:
+def build(m: dict, shots: Path, extra: Path, quotas: dict | None = None) -> str:
     tested = json.loads((extra / "experimentos.json").read_text(encoding="utf-8"))
     experiments = len(tested["results"]) - 1 + len(tested["tuned"]["results"])
     if tested["accepted"] or any(r["accepted"] for r in tested["tuned"]["results"]):
@@ -109,6 +109,37 @@ def build(m: dict, shots: Path, extra: Path) -> str:
             f"<td>{scores['test']['brier']:.4f}</td></tr>"
         )
 
+    quota_rows, quota_gps = "", ""
+    if quotas:
+        table = {(r["model"], r["feature_set"]): r for r in quotas["tabla"]}
+        chosen = quotas["seleccionado"]
+        pair = quotas["gps_mismo_modelo"]
+        interval = quotas["gps_mejora_intervalo_95"]
+
+        def qrow(name, scores, mark=False):
+            return (
+                f"<tr class='{'us' if mark else ''}'><td>{html.escape(name)}</td>"
+                f"<td>{pct(scores['development']['recall_at_20'])}</td>"
+                f"<td>{pct(scores['test']['recall_at_20'])}</td><td>—</td>"
+                f"<td>{scores['test']['brier']:.4f}</td></tr>"
+            )
+
+        quota_rows = (
+            "<tr><td colspan='5' style='background:#f1f5fb'><b>Entregable 2 · por cuota "
+            "(regla oficial del 30 nov)</b></td></tr>"
+            + qrow("Cuota · regla tradicional", quotas["regla_tradicional"])
+            + qrow("Cuota · mismo modelo, solo pagos", pair["pagos"])
+            + qrow("Cuota · mismo modelo, pagos + GPS", pair["pagos_gps"])
+            + qrow(
+                f"Cuota · operativo ({chosen['modelo']}, {chosen['variables']})",
+                table[chosen["modelo"], chosen["variables"]],
+                True,
+            )
+        )
+        quota_gps = (
+            f" Por cuota: IC 95% {pp(interval['low'])} a {pp(interval['high'])}"
+            f"{' (incluye el cero)' if interval['low'] <= 0 <= interval['high'] else ''}."
+        )
     slides = [
         f"""<section class="dark"><div class="eyebrow">1 · Problema y oportunidad</div>
 <h1>Cobranzas llega tarde: actúa cuando el atraso ya ocurrió</h1>
@@ -167,7 +198,7 @@ Entrenamiento local en CPU.</p></section>""",
 {row('Mismo modelo · pagos + GPS', gps['pagos_gps'])}
 <tr><td>Solo GPS (diagnóstico)</td><td>{pct(only['development']['recall_at_20'])}</td>
 <td>{pct(only['test']['recall_at_20'])}</td><td>—</td><td>{only['test']['brier']:.4f}</td></tr>
-{row(f"Modelo operativo ({operative_name})", ops, True)}</table>
+{row(f"Modelo operativo ({operative_name})", ops, True)}{quota_rows}</table>
 <div class="grid two" style="margin-top:18px">
 <div class="card"><h3>Frente a la regla (cifra del título)</h3><p>Modelo elegido solo con el
 pasado, {nested['cutoffs']} cortes y {nested['model']['positives']} atrasos:
@@ -176,7 +207,7 @@ por contrato {pp(gap['low'])} a {pp(gap['high'])}{gap_note}. «Todos» incluye c
 optimizar.</p></div>
 <div class="card"><h3>¿Aporta el GPS?</h3><p>{gps_text} Mismo modelo, todos los cortes:
 {pp(gps['pagos_gps']['all']['recall_at_20'] - gps['pagos']['all']['recall_at_20'])}
-(IC 95% {pp(delta['low'])} a {pp(delta['high'])}).</p></div></div>
+(IC 95% {pp(delta['low'])} a {pp(delta['high'])}).{quota_gps}</p></div></div>
 <p class="note" style="margin-top:10px">*Los cortes de prueba ya se habían examinado: no son una
 evaluación final independiente. El 20% se calcula sobre contratos prevenibles; si la regla oficial
 usa toda la cartera, el cupo crece y el modelo (selección anidada) alcanzaría
@@ -251,12 +282,16 @@ def main() -> None:
     parser.add_argument("--metricas", required=True)
     parser.add_argument("--capturas", required=True)
     parser.add_argument("--salida", required=True)
+    parser.add_argument("--cuotas", help="cuotas_metrics.json (resultados por cuota)")
     arguments = parser.parse_args()
     metrics = json.loads(Path(arguments.metricas).read_text(encoding="utf-8"))
     output = Path(arguments.salida)
     output.parent.mkdir(parents=True, exist_ok=True)
     extra = Path(arguments.metricas).parent
-    document = build(metrics, Path(arguments.capturas), extra)
+    quotas = None
+    if arguments.cuotas:
+        quotas = json.loads(Path(arguments.cuotas).read_text(encoding="utf-8"))
+    document = build(metrics, Path(arguments.capturas), extra, quotas)
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(channel="msedge", headless=True)
         page = browser.new_page(viewport={"width": 1280, "height": 720})

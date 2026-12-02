@@ -112,6 +112,14 @@ def scenes(files: tuple[Path, Path]):
     def start(page):
         page.wait_for_timeout(600)
 
+    def quotas(page):
+        nav(page, "Cuotas y calendario")
+        field = page.get_by_label("Capacidad")
+        page.wait_for_timeout(700)
+        field.fill("12")
+        page.wait_for_timeout(900)
+        reveal(page, page.get_by_text("Calendario de gestión"))
+
     def upload(page):
         nav(page, "Nuevas predicciones")
         inputs = page.locator("input[type=file]")
@@ -174,7 +182,8 @@ def scenes(files: tuple[Path, Path]):
         page.evaluate("window.scrollTo(0, 0)")
 
     return [
-        ("El problema", "Quién llegará a 7 días de atraso en dos semanas.", start),
+        ("El problema", "Qué cuota fallará y cuándo conviene actuar.", start),
+        ("Por cuota", "Nueva regla: riesgo y fecha de contacto de cada cuota.", quotas),
         ("Nuevas predicciones", "Cargo cuotas y GPS: valida y calcula sin reentrenar.", upload),
         ("Explicación", "Cada resultado explica motivo, datos y acción.", explain),
         ("Confirmación", "La cartera se actualiza solo si lo confirmo.", confirm),

@@ -24,6 +24,23 @@ Anticipa qué contratos pasarán a tener **7 o más días de atraso en las próx
 
 Guion de la demostración: [DEMO.md](DEMO.md).
 
+## Entregables oficiales del reto
+
+La carpeta [`predicciones/`](predicciones/) contiene **exactamente** los dos CSV exigidos (únicos datos reales permitidos en el repositorio):
+
+| Archivo | Filas | Regla |
+| --- | --- | --- |
+| `predicciones_contrato.csv` | 492 | Contrato: 7+ días de atraso en 14 días. Solo información hasta el 1 de noviembre. |
+| `predicciones_cuota.csv` | 702 (351 clientes × 2 cuotas) | Cuota: pagada con 7+ días de atraso o impaga. GPS estrictamente anterior al vencimiento, hasta el 8 de nov. |
+
+Las etiquetas de entrenamiento se reconstruyen desde el Excel; la validación es **provisional**, no la evaluación oficial. Metodología por cuota y sus pruebas anti-fuga: [`docs/CUOTAS.md`](docs/CUOTAS.md). Reproducir (requiere los datos privados autorizados, fuera del repositorio):
+
+```powershell
+.\entrenar.ps1            # contrato
+.\datos.ps1 semana2       # GPS 1-8 nov (opcional, reanudable)
+.\datos.ps1 cuotas        # cuota
+.\datos.ps1 entregar      # valida ambos y copia a predicciones```
+
 ## Ejecutar en Windows
 
 Requisitos: Python 3.11+ y Node.js 22+. Desde la raíz, en PowerShell:

@@ -1,34 +1,28 @@
-# Progreso (30 nov 2026, segunda fase)
+# Progreso (2 dic 2026, día de la entrega)
 
 Sin datos confidenciales: las cifras viven en la carpeta privada.
 
-## Hecho
+## Nueva regla oficial (30 nov): contrato y cuota
 
-- Segunda ronda experimental en desarrollo (segmentos, ranking, anomalías GPS, interacciones, búsqueda de hiperparámetros): ninguna aceptada; el modelo no cambió. Etiqueta local `estable-v1` y copia de salidas en `respaldo_estable_v1`.
-- Nuevas predicciones (un contrato y masiva) con vista previa, confirmación, exportación y lotes aislados.
-- Plan de cobranza por capacidad, informe ejecutivo, denominador del 20% configurable.
-- Agente: 18 herramientas, límites, verificación de cifras, evaluación de modelos locales.
-- Interfaz revisada en escritorio y móvil.
+- **Entregable 1** `predicciones/predicciones_contrato.csv` (492): modelo anterior sin cambios; solo información hasta el 1 de noviembre. Validado frente a la plantilla.
+- **Entregable 2** `predicciones/predicciones_cuota.csv` (702 cuotas, 351 clientes): módulo nuevo `ml/installments.py` + `ml/cuotas.py`. Metodología y límites: [docs/CUOTAS.md](docs/CUOTAS.md).
+- La regla de exclusión de mora de Millennium (cuota con vencimiento hasta 7 días antes del corte sin completar, refinanciadas incluidas) reproduce **exactamente** los 351 clientes de la plantilla. Se distingue de las refinanciadas como etiqueta (se omiten, no cuentan como impagas).
+- GPS por cuota: estrictamente anterior al vencimiento y hasta corte + 7 días. Descarga incremental de 1–8 nov (`.\datos.ps1 semana2`) en carpeta aparte, sin repetir septiembre ni octubre.
+- Prueba anti-fuga que detectó y corrigió un cruce entre filas (mediana de flota con GPS posterior al vencimiento).
+- Producto: vista **Cuotas y calendario**, plan por capacidad y exportación; el agente tiene `cuotas_prioritarias` y `plan_cuotas`.
+- Entrega: `.\datos.ps1 entregar` valida ambos CSV y los copia a `predicciones\`.
 
-## Verificado
+## Hallazgos del modelo por cuota
 
-- `.\pruebas.ps1` (backend, estilo, web y privacidad) y `entregables\e2e.py` (navegador, 20 flujos).
-- `.\entrenar.ps1` completo reproduce el CSV entregado sin diferencias.
-- La inferencia sobre la cartera real reproduce los puntajes del entrenamiento.
-
-## Estado del modelo
-
-- `optuna_catboost_pagos` (solo pagos). GPS sin mejora consistente.
-- Etiquetas **derivadas** y evaluación según plantilla: **provisional**.
+Resultados numéricos (provisionales, etiquetas derivadas del Excel) en `MILLENNIUM_DATA_DIR\salidas\cuotas\cuotas_metrics.json`. Experimento descartado: entrenar con cortes diarios (7× más filas) no mejoró la validación. El aporte del GPS es inconcluyente (intervalo bootstrap incluye cero).
 
 ## Comandos
 
-- Demo: `.\run.ps1` · real: `.\run.ps1 -Modo real` · modelo local: `.\run.ps1 -IA auto`
-- Reproducir: `.\entrenar.ps1`
+- Demo: `.\run.ps1` · real: `.\run.ps1 -Modo real` · pruebas: `.\pruebas.ps1`
+- Reproducir: `.\entrenar.ps1` (contrato) y `.\datos.ps1 cuotas` (cuota); reproducibilidad del CSV por cuota verificada (mismo hash tras reentrenar).
 
-## Bloqueos reales
+## Pendiente
 
-1. `estados_semanales` y tabla `evaluacion` oficiales.
-2. Probabilidad de contratos ya en mora, nombres de columnas y denominador del 20%.
-3. Cambio de regla de negocio anunciado.
-4. Publicar los commits nuevos (requiere autorización) antes del 2 dic, 4:00 p. m.
+1. Estados semanales y evaluación oficiales; respuesta a la consulta sobre el GPS de la semana adicional.
+2. Si la descarga de la semana adicional no termina, la entrega por cuota usa solo pagos (el pipeline lo decide solo).
+3. Entrega oficial en «Mi equipo» antes del 2 dic, 4:00 p. m. (Lima).
