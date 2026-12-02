@@ -24,6 +24,12 @@
     },
     "evaluacion": { "id_contrato": "id_contrato", "fecha_corte": "fecha_corte" },
     "columna_probabilidad": "prob_atraso",
+    "plantilla_cuota": {
+      "id_contrato": "codigo_cliente",
+      "cuota": "n_cuota",
+      "vencimiento": "fecha_esperada",
+      "probabilidad": "probabilidad"
+    },
     "plantilla": {
       "id_contrato": "codigo_cliente",
       "fecha_corte": "fecha_corte",
@@ -36,6 +42,7 @@
   "entrega": {
     "mora_vigente": "sin_nuevo_atraso"
   },
+  "cuotas": { "anticipacion_dias": 3 },
   "acciones": {
     "mora_vigente": {
       "titulo": "Gestionar la mora vigente",

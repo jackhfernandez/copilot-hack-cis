@@ -15,6 +15,8 @@ import traceback
 from datetime import date, timedelta
 from pathlib import Path
 
+import pandas as pd
+
 from app.config import ROOT, Settings, private_dir
 
 OFFICIAL_TABLES = ("viajes", "puntos_gps", "contratos", "pagos", "estados_semanales", "evaluacion")
@@ -62,6 +64,15 @@ def demo(arguments) -> None:
         allow_derived=True,
     )
     summarize(metrics, output)
+    from ml.cuotas import demo as quotas_demo
+    from ml.gps import load_cache
+    from ml.policy import load_policy
+
+    activity, coverage = load_cache(
+        cache, sorted(installments.id_contrato.unique()), load_policy()["gps"]
+    )
+    quotas_demo(installments, activity, coverage, output)
+    print("Riesgo por cuota (sintético) generado.")
 
 
 def inspect(_arguments) -> None:
@@ -182,6 +193,73 @@ def download(arguments) -> None:
         )
 
 
+def download_week(arguments) -> None:
+    """GPS posterior al corte (2-8 nov) solo de los clientes de la plantilla por cuota.
+
+    Agregados en una carpeta aparte; no toca ni repite septiembre y octubre.
+    """
+    import asyncio as aio
+
+    from ml.batch import download_aggregates
+    from ml.data import load_installments
+    from ml.download import DownloadAborted, Downloader, RateLimiter
+    from ml.policy import load_policy
+
+    config = settings()
+    policy = load_policy()
+    mapping = policy["tablas_oficiales"]["plantilla_cuota"]
+    template = pd.read_csv(
+        private_dir() / "plantilla_predicciones_cuota.csv", dtype=str, encoding="utf-8-sig"
+    )
+    wanted = set(template[mapping["id_contrato"]].str.strip())
+    _, codes = load_installments(workbook_path(config))
+    codes = {contract: code for contract, code in sorted(codes.items()) if contract in wanted}
+    start, end = date.fromisoformat(arguments.desde), date.fromisoformat(arguments.hasta)
+    folder = private_dir() / "gps_semana2"
+    downloader = Downloader(
+        config.millennium_api_base_url or "https://millenniumtracker.com/api/integrations/v1",
+        config.millennium_api_key,
+        folder / "tmp",
+        RateLimiter(arguments.por_minuto),
+        workers=arguments.trabajadores,
+    )
+    print(f"Unidades: {len(codes)} de {len(wanted)} clientes; {start} a {end - timedelta(days=1)}")
+    try:
+        report = aio.run(
+            download_aggregates(
+                downloader,
+                codes,
+                start,
+                end,
+                folder / "agregados",
+                policy["gps"],
+                batch_size=40,
+                days=(end - start).days,
+                progress=lambda done, total: print(f"  {done}/{total}", flush=True),
+            )
+        )
+    except DownloadAborted as error:
+        raise SystemExit(str(error)) from None
+    print(report)
+
+
+def quotas(arguments) -> None:
+    from ml.cuotas import run
+
+    data = private_dir()
+    summary = run(
+        data,
+        Path(arguments.salida or data / "salidas" / "cuotas"),
+        force_payments_only=arguments.solo_pagos,
+        daily=arguments.diarios,
+    )
+    chosen = summary["seleccionado"]
+    print(
+        f"Modelo: {chosen['modelo']} [{chosen['variables']}]; "
+        f"cuotas: {summary['prediccion']['cuotas']}"
+    )
+
+
 def aggregated_telemetry(directory: Path, contracts: list[str]):
     """Agregados diarios recuperados del respaldo (no requieren la API)."""
     from ml.batch import load_aggregates
@@ -240,6 +318,36 @@ def validate(arguments) -> None:
     if problems:
         raise SystemExit("CSV NO VÁLIDO:\n  " + "\n  ".join(problems))
     print(f"CSV válido frente a la plantilla: {submission}")
+
+
+def deliver(_arguments) -> None:
+    """Valida ambos CSV frente a sus plantillas y los copia a predicciones/ del repositorio."""
+    import hashlib
+    import shutil
+
+    from ml.cuotas import validate_csv
+    from ml.policy import load_policy
+    from ml.submission import TEMPLATE_NAME, check_submission
+
+    data = private_dir()
+    mappings = load_policy()["tablas_oficiales"]
+    contract = data / "salidas" / "entrega" / "predicciones_millennium.csv"
+    quota = data / "salidas" / "cuotas" / "predicciones_cuota.csv"
+    problems = check_submission(data / TEMPLATE_NAME, contract, mappings["plantilla"])
+    problems += validate_csv(
+        data / "plantilla_predicciones_cuota.csv", quota, mappings["plantilla_cuota"]
+    )
+    if problems:
+        raise SystemExit("ENTREGA NO VÁLIDA:\n  " + "\n  ".join(problems))
+    target = ROOT / "predicciones"
+    target.mkdir(exist_ok=True)
+    files = ((contract, "predicciones_contrato.csv"), (quota, "predicciones_cuota.csv"))
+    for source, name in files:
+        shutil.copyfile(source, target / name)
+        text = (target / name).read_bytes()
+        rows = text.count(b"\n") - 1
+        print(f"{name}: {rows} filas, sha256 {hashlib.sha256(text).hexdigest()[:16]}")
+    print(f"Ambos CSV son válidos y están en {target}")
 
 
 def train(arguments) -> None:
@@ -333,6 +441,18 @@ def main(argv: list[str] | None = None) -> None:
     sub.add_argument("--reiniciar", action="store_true")
     sub.add_argument("--salida")
     sub.set_defaults(run=optimize)
+    commands.add_parser("entregar").set_defaults(run=deliver)
+    sub = commands.add_parser("cuotas")
+    sub.add_argument("--salida")
+    sub.add_argument("--solo-pagos", action="store_true")
+    sub.add_argument("--diarios", action="store_true", help="cortes diarios para entrenar")
+    sub.set_defaults(run=quotas)
+    sub = commands.add_parser("semana2")
+    sub.add_argument("--desde", default="2026-11-02")
+    sub.add_argument("--hasta", default="2026-11-09", help="exclusivo")
+    sub.add_argument("--trabajadores", type=int, default=10)
+    sub.add_argument("--por-minuto", type=int, default=100)
+    sub.set_defaults(run=download_week)
     commands.add_parser("recuperar").set_defaults(run=recover)
     sub = commands.add_parser("validar-csv")
     sub.add_argument("--archivo")

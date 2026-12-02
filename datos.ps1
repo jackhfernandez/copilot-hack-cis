@@ -8,8 +8,8 @@ $ErrorActionPreference = "Stop"
 $root = $PSScriptRoot
 $python = Join-Path $root "backend\.venv\Scripts\python.exe"
 if (-not (Test-Path $python)) { throw "Ejecuta primero .\run.ps1 para instalar las dependencias." }
-if ($args.Count -eq 0 -or $args[0] -notin "inspeccionar", "recuperar", "descargar", "optimizar", "entrenar", "validar-csv") {
-    throw "Uso: .\datos.ps1 inspeccionar | recuperar | optimizar | entrenar | validar-csv | descargar  [opciones]"
+if ($args.Count -eq 0 -or $args[0] -notin "inspeccionar", "recuperar", "descargar", "optimizar", "entrenar", "validar-csv", "cuotas", "semana2", "entregar") {
+    throw "Uso: .\datos.ps1 inspeccionar | recuperar | optimizar | entrenar | cuotas | entregar | validar-csv | semana2 | descargar  [opciones]"
 }
 if (-not $env:MILLENNIUM_DATA_DIR) { . (Join-Path $root "comun.ps1"); $env:MILLENNIUM_DATA_DIR = Get-DataDir }
 Push-Location (Join-Path $root "backend")
