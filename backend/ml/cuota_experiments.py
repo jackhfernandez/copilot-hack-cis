@@ -10,16 +10,17 @@ import json
 import numpy as np
 import pandas as pd
 from catboost import CatBoostRanker, Pool
-from sklearn.metrics import average_precision_score
+from sklearn.metrics import average_precision_score, brier_score_loss
 
 from app.config import private_dir
 from ml import installments as ins
-from ml.cuotas import CUTOFF, RECALL_STEP, merged_telemetry, selection_key
+from ml.cuotas import CUTOFF, RECALL_STEP, merged_telemetry
 from ml.data import load_installments
 from ml.models import build
 from ml.policy import business_rules
 
 SEED = 42
+RANK_ONLY = ("ranker_pagos", "ranker_pagos_gps")
 
 
 def _fit_predict(kind: str, train: pd.DataFrame, test: pd.DataFrame, columns: list[str]):
@@ -62,6 +63,28 @@ def _fit_predict(kind: str, train: pd.DataFrame, test: pd.DataFrame, columns: li
 
 def rank_normalize(values: np.ndarray) -> np.ndarray:
     return pd.Series(values).rank(pct=True).to_numpy()
+
+
+def decide(table: dict, stable: str) -> dict:
+    """Solo un Recall@20% de desarrollo estrictamente mayor (más de 0,5 pp) reemplaza al estable.
+
+    Los empates no se rompen con métricas secundarias: ensambles y rankers dan puntajes de orden,
+    no probabilidades comparables.
+    """
+    base = table[stable]["development"]["recall_at_20"]
+    candidates = [n for n in table if "gps" not in n and n != stable]
+    best = max(candidates, key=lambda n: (table[n]["development"]["recall_at_20"], n))
+    gain = table[best]["development"]["recall_at_20"] - base
+    beats = gain > RECALL_STEP
+    return {
+        "estable": stable,
+        "mejor_alternativa_sin_gps": best,
+        "mejora_en_desarrollo": round(gain, 4),
+        "supera_al_estable_en_desarrollo": bool(beats),
+        "modelo_definitivo": best if beats else stable,
+        "paso_recall": RECALL_STEP,
+        "nota": "Solo el desarrollo decide; la prueba ya fue examinada (no independiente).",
+    }
 
 
 def main() -> None:
@@ -109,10 +132,16 @@ def main() -> None:
         )
         recall = ins.recall20(frame, rules)
         ap = float(average_precision_score(frame.target, frame.probability))
+        # Brier solo tiene sentido con probabilidades; los puntajes de orden no lo reportan.
+        brier = (
+            float(brier_score_loss(frame.target, frame.probability))
+            if name not in RANK_ONLY and not name.startswith("ensamble")
+            else None
+        )
         return {
             "recall_at_20": recall,
             "average_precision": ap,
-            "brier": 0.0,
+            "brier": brier,
             "positives": int(frame.target.sum()),
             "rows": len(frame),
         }
@@ -125,17 +154,7 @@ def main() -> None:
         for name in scores
     }
     stable = "logistica_pagos"
-    chosen = max(
-        (n for n in table if "gps" not in n), key=lambda n: selection_key(table[n]["development"])
-    )
-    verdict = {
-        "estable": stable,
-        "mejor_en_desarrollo_sin_gps": chosen,
-        "supera_al_estable_en_desarrollo": selection_key(table[chosen]["development"])
-        > selection_key(table[stable]["development"]),
-        "paso_recall": RECALL_STEP,
-        "nota": "Solo el desarrollo decide; la prueba ya fue examinada (no independiente).",
-    }
+    verdict = decide(table, stable)
     out = data / "salidas" / "cuotas_experimentos.json"
     out.write_text(
         json.dumps({"tabla": table, "veredicto": verdict}, indent=1, default=float),

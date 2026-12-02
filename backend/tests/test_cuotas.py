@@ -226,3 +226,31 @@ def test_gps_decision_never_reads_the_test_cutoffs():
     source = inspect.getsource(cuotas.run)
     block = source[source.index("best_gps") : source.index("use_gps =")]
     assert '"test"' not in block and "every(" not in block
+
+
+def test_experiment_verdict_never_replaces_the_stable_model_on_a_recall_tie():
+    from ml.cuota_experiments import decide
+
+    def row(recall):
+        return {"development": {"recall_at_20": recall}}
+
+    tie = {"logistica_pagos": row(0.699), "ensamble_w0.75": row(0.699), "catboost_pagos": row(0.66)}
+    verdict = decide(tie, "logistica_pagos")
+    assert not verdict["supera_al_estable_en_desarrollo"]
+    assert verdict["modelo_definitivo"] == "logistica_pagos"
+    better = tie | {"catboost_pagos": row(0.72)}
+    assert decide(better, "logistica_pagos")["modelo_definitivo"] == "catboost_pagos"
+
+
+def test_displayed_gps_evidence_only_uses_days_before_the_cutoff():
+    from ml.cuotas import context_signals
+
+    activity, coverage = telemetry("A", "2026-11-08")
+    spike = activity.copy()
+    spike.loc[spike.fecha >= T("2026-11-01"), "km"] = 1e6
+    queried = coverage.fecha.to_numpy(dtype="datetime64[ns]")
+    before = context_signals(activity, queried, RULES)
+    after = context_signals(spike, queried, RULES)
+    assert before == after or all(
+        (np.isnan(before[k]) and np.isnan(after[k])) or before[k] == after[k] for k in before
+    )

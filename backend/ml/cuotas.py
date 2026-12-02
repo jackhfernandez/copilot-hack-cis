@@ -12,7 +12,7 @@ import pandas as pd
 from ml import installments as ins
 from ml.batch import load_aggregates
 from ml.data import load_installments
-from ml.features import GPS_FEATURES
+from ml.features import GPS_FEATURES, gps_features
 from ml.models import candidate
 from ml.policy import business_rules, load_policy, recommend
 from ml.predict import contributions, factors
@@ -100,7 +100,16 @@ def merged_telemetry(data: Path, contracts: list[str]):
     return activity, coverage, new[1].id_contrato.nunique()
 
 
-def scoring_records(model, ordered, columns, labeled, probability, rules, policy) -> list[dict]:
+def context_signals(daily, queried, rules) -> dict:
+    """Evidencia GPS que se muestra: solo días anteriores al corte (disponible al contactar)."""
+    if queried is None:
+        queried = np.array([], dtype="datetime64[ns]")
+    return gps_features(daily, queried, np.datetime64(CUTOFF, "ns"), rules)
+
+
+def scoring_records(
+    model, ordered, columns, labeled, probability, rules, policy, activity, coverage
+) -> list[dict]:
     """Por cuota: riesgo, prioridad, motivo, evidencia GPS agregada y gestión sugerida."""
     effects = contributions(model, ordered[columns], labeled[columns])
     capacity = math.ceil(len(ordered) * rules.priority_fraction)
@@ -109,6 +118,11 @@ def scoring_records(model, ordered, columns, labeled, probability, rules, policy
     rank = np.empty(len(order), dtype=int)
     rank[order] = np.arange(1, len(order) + 1)
     lead = timedelta(days=policy["cuotas"]["anticipacion_dias"])
+    daily = {c: g for c, g in activity.groupby("id_contrato")}
+    queried = {
+        c: g.fecha.to_numpy(dtype="datetime64[ns]") for c, g in coverage.groupby("id_contrato")
+    }
+    model_uses_gps = any(name in columns for name in GPS_FEATURES)
     records = []
     for position, (key, row) in enumerate(ordered.iterrows()):
         explained = factors(row[columns], effects.iloc[position], limit=4)
@@ -116,14 +130,11 @@ def scoring_records(model, ordered, columns, labeled, probability, rules, policy
         prioritized = bool(rank[position] <= capacity and not prepaid[position])
         # Las variables de pago se miden al día siguiente al corte: se resta ese día de más.
         overdue = max(0, int(row.dias_atraso_actual) - 1)
-        coverage = row.get("cobertura_28d")
-        state = (
-            "no consultada"
-            if pd.isna(coverage)
-            else "observada"
-            if coverage > 0
-            else "sin reportes"
-        )
+        context = context_signals(daily.get(key[0]), queried.get(key[0]), rules)
+        seen = context["cobertura_28d"]
+        state = "no consultada" if pd.isna(seen) else "observada" if seen > 0 else "sin reportes"
+        # Un puntaje que use GPS posterior al corte solo existe cuando ese GPS ya ocurrió.
+        available = row.limite_gps if model_uses_gps else CUTOFF
         action = recommend(
             prioritized=prioritized,
             days_overdue=overdue,
@@ -140,14 +151,16 @@ def scoring_records(model, ordered, columns, labeled, probability, rules, policy
             }
         due = row.vencimiento
         signals = {
-            k: None if pd.isna(row.get(k)) else round(float(row[k]), 3) for k in GPS_FEATURES
+            k: None if pd.isna(context.get(k, np.nan)) else round(float(context[k]), 3)
+            for k in GPS_FEATURES
         }
         records.append(
             {
                 "id_contrato": key[0],
                 "cuota": int(key[1]),
                 "vencimiento": str(due.date()),
-                "contactar_el": str(max(due - lead, CUTOFF).date()),
+                "contactar_el": str(max(due - lead, available).date()),
+                "disponible_desde": str(available.date()),
                 "probability": round(float(probability[position]), 6),
                 "rank": int(rank[position]),
                 "prioritized": prioritized,
@@ -156,7 +169,8 @@ def scoring_records(model, ordered, columns, labeled, probability, rules, policy
                 "factors": explained,
                 "gps": {
                     "estado": state,
-                    "gps_dias_posteriores": int(row.gps_dias_posteriores),
+                    "gps_dias_posteriores": 0,
+                    "datos_hasta": str((CUTOFF - timedelta(days=1)).date()),
                     "senales": signals,
                 },
                 "action": action,
@@ -244,7 +258,9 @@ def run(
     probability = model.predict_proba(ordered[columns])[:, 1]
 
     output.mkdir(parents=True, exist_ok=True)
-    records = scoring_records(model, ordered, columns, labeled, probability, rules, policy)
+    records = scoring_records(
+        model, ordered, columns, labeled, probability, rules, policy, activity, coverage
+    )
     (output / "cuotas_scoring.json").write_text(
         json.dumps(
             {
@@ -313,7 +329,9 @@ def demo(installments, activity, coverage, output: Path, log=print) -> dict:
     rows = ins.build_rows(installments, plan.training_cutoffs, activity, coverage, rules, CUTOFF)
     labeled = rows[rows.target.notna()]
     result = ins.evaluate(rows, rules, plan.development, plan.holdout, DEMO_CANDIDATES, log)
-    best = max(result["table"], key=lambda r: selection_key(r["development"]))
+    # La demo replica el modelo operativo (solo pagos): así evidencia y fechas son coherentes.
+    payments = [r for r in result["table"] if r["feature_set"] == "pagos"]
+    best = max(payments, key=lambda r: selection_key(r["development"]))
     chosen = next(c for c in DEMO_CANDIDATES if c.name == best["model"])
     columns = ins.FEATURE_SETS[best["feature_set"]]
     eligible = ins.eligible_contracts(installments, CUTOFF, rules)
@@ -332,7 +350,9 @@ def demo(installments, activity, coverage, output: Path, log=print) -> dict:
     )
     model = chosen.build().fit(labeled[columns], labeled.target.astype(int))
     probability = model.predict_proba(ordered[columns])[:, 1]
-    records = scoring_records(model, ordered, columns, labeled, probability, rules, policy)
+    records = scoring_records(
+        model, ordered, columns, labeled, probability, rules, policy, activity, coverage
+    )
     output.mkdir(parents=True, exist_ok=True)
     (output / "cuotas_scoring.json").write_text(
         json.dumps(

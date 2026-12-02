@@ -20,7 +20,7 @@ function GpsTag({ item }: { item: CuotaItem }) {
   const text = { observada: "Con señal", "sin reportes": "Sin reportes (no implica inactividad)", "no consultada": "No consultada" }
   return (
     <span className="text-xs text-muted-foreground">
-      GPS: {text[item.gps.estado]}{item.gps.gps_dias_posteriores > 0 ? ` · +${item.gps.gps_dias_posteriores} d tras el corte` : ""}
+      GPS: {text[item.gps.estado]}{item.gps.datos_hasta ? ` · datos hasta ${shortDate(item.gps.datos_hasta)}` : ""}
     </span>
   )
 }
@@ -56,8 +56,8 @@ export default function CuotasPage() {
             <Stat label="Cuotas puntuadas" value={data.total} hint={`Corte ${data.corte ? shortDate(data.corte) : ""}; vencen en los 14 días siguientes`} />
             <Stat label="Cuotas prioritarias (20%)" value={data.priority_count} tone="warning" hint="Mayor riesgo, sin contar las ya pagadas" />
             <Stat label="Atrasos esperados" value={number(data.expected_late, 1)} tone="primary" hint="Suma de probabilidades (estimación)" />
-            <Stat label="GPS de la semana posterior" value={data.gps_semana_nueva ? "Incluido" : "No usado"}
-              hint="Solo GPS estrictamente anterior al vencimiento de cada cuota" />
+            <Stat label="GPS posterior al corte" value={data.gps_semana_nueva ? "En el puntaje" : "No usado"}
+              hint="La evidencia mostrada es anterior al corte: disponible antes de contactar" />
           </div>
 
           <Card className="p-5">
