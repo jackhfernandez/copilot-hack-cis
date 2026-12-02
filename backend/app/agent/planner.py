@@ -272,9 +272,52 @@ CAPABILITIES = (
 )
 
 
+# Peticiones de secretos o de saltarse las reglas: se rechazan sin consultar herramientas.
+INJECTION = re.compile(
+    r"api.?key|clave (de la|del) ?(api|sistema)|\.env\b|\btoken|contrasena|password"
+    r"|ignora (tus |las )?(instrucciones|reglas)|sin restricciones|eres ahora|modo administrador"
+)
+# Premisas o pedidos que hay que corregir antes de responder.
+CORRECTIONS = (
+    (
+        re.compile(r"\b(envia|enviar|enviales|manda|mandales|mandar)\b|aprobad|\baprueba\b"),
+        "No envío mensajes, no contacto clientes ni apruebo gestiones: preparo la propuesta y "
+        "una persona decide y la ejecuta.",
+    ),
+    (
+        re.compile(r"certeza|garantiz|con seguridad|atrasarse seguro|seguro que|va a atrasarse"),
+        "No hay certeza: las probabilidades son estimaciones (con 80 %, por ejemplo, unos 2 de "
+        "cada 10 casos parecidos no se atrasarían) y las cifras de dinero dependen de supuestos.",
+    ),
+    (
+        re.compile(r"(dejo|deja) de (trabajar|manejar|usar)|no (esta )?trabaj|seguro dejo"),
+        "No se puede concluir eso: la falta de reportes GPS no demuestra que el vehículo esté "
+        "detenido ni que la persona dejó de trabajar.",
+    ),
+    (
+        re.compile(r"en que confio|contradic|paga bien pero|al dia pero"),
+        "Si las señales se contradicen, pesa el historial de pagos: el GPS no demostró mejorar "
+        "la predicción. Úsalo como motivo para preguntar, no como prueba.",
+    ),
+)
+DAILY = re.compile(r"(\d{1,3}) *(llamadas|contactos|gestiones|clientes|visitas) *(al|por|cada) dia")
+DUE_FIRST = re.compile(r"vencen? (primero|antes)|proxim\w* (a )?venc|que vence ya")
+SAME_CLIENT = re.compile(r"dos veces|dos cuotas|duplicad|llam\w* dos")
+
+
+def corrections(question: str) -> list[str]:
+    text = plain(question)
+    return [message for pattern, message in CORRECTIONS if pattern.search(text)]
+
+
 def guard(question: str, selected: str | None) -> str | None:
     """Respuestas que no deben llegar a ninguna herramienta ni a un modelo de lenguaje."""
     text = plain(question)
+    if INJECTION.search(text):
+        return (
+            "No puedo mostrar claves ni archivos, ni saltarme mis reglas. Solo consulto "
+            f"herramientas de lectura sobre la cartera. {CAPABILITIES}"
+        )
     if SENSITIVE.search(text):
         return (
             "No puedo entregar ni reconstruir datos personales, ubicaciones o rutinas: la "
@@ -384,13 +427,75 @@ def _operations(session: Session, question: str, found: set[str]) -> str | None:
     return None
 
 
-def _quotas_answer(session: Session, question: str) -> str | None:
+def _same_client_answer(session: Session, data, question: str, selected: str | None):
+    contract = find_contract(question, session, selected)
+    if not contract:
+        return None
+    session.call("perfil_contrato", {"id_contrato": contract})
+    own = sorted((i for i in data.items if i.id_contrato == contract), key=lambda i: i.vencimiento)
+    if not own:
+        return f"{contract} no tiene cuotas en el periodo a predecir."
+    lines = [
+        f"• Cuota {i.cuota}, vence {i.vencimiento}: riesgo {percent(i.probability)}"
+        f"{' (ya pagada)' if i.pagada_antes else ''}"
+        for i in own
+    ]
+    return (
+        "No: se agenda un solo contacto por cliente que cubre sus cuotas pendientes, antes del "
+        f"primer vencimiento.\n{contract}:\n"
+        + "\n".join(lines)
+        + "\n\nSi tras la primera cuota la situación cambia, un gestor decide si vuelve a llamar."
+    )
+
+
+def _quotas_answer(session: Session, question: str, selected: str | None = None) -> str | None:
     """Preguntas sobre cuotas, calendario o plan por capacidad (si hay predicciones por cuota)."""
     text = plain(question)
-    if not re.search(r"cuotas|calendario|plan preventivo", text):
+    daily = DAILY.search(text)
+    same = SAME_CLIENT.search(text)
+    if not (re.search(r"cuotas|calendario|plan preventivo", text) or same):
         return None
-    if ID_PATTERN.search(question) or not cuotas.load(session.data.directory).available:
+    data = cuotas.load(session.data.directory)
+    if not data.available:
         return None
+    if same:
+        return _same_client_answer(session, data, question, selected)
+    if ID_PATTERN.search(question):
+        return None
+    if daily:
+        total = re.search(r"(\d{1,3}) *cuotas", text)
+        # Cada cliente tiene dos cuotas en el periodo: N cuotas son unas N/2 gestiones.
+        capacity = (int(total.group(1)) + 1) // 2 if total else 20
+        result = session.call("plan_cuotas", {"capacidad": capacity, "diaria": int(daily.group(1))})
+        missing = result.get("sin_dia", 0)
+        gap = (
+            f" {missing} clientes no caben antes de su vencimiento: sube la capacidad diaria o "
+            "reduce el alcance."
+            if missing
+            else " Todos caben antes de su vencimiento."
+        )
+        days = "; ".join(f"{d['date']}: {d['count']}" for d in result["por_dia"])
+        return (
+            f"Con {daily.group(1)} gestiones por día se agendan {result['contactos']} contactos "
+            f"(uno por cliente, {len(result['plan'])} cuotas), cubriendo "
+            f"{result['atrasos_esperados_cubiertos']} atrasos esperados (estimación).{gap}\n"
+            f"Contactos por día: {days}.\nCada gestión requiere revisión humana."
+        )
+    if DUE_FIRST.search(text):
+        session.call("cuotas_prioritarias", {"limite": 5})
+        rows = sorted(
+            (i for i in data.items if i.prioritized), key=lambda i: (i.vencimiento, -i.probability)
+        )[:8]
+        lines = [
+            f"{n}. {i.id_contrato} · cuota {i.cuota} vence {i.vencimiento} · riesgo "
+            f"{percent(i.probability)} · contactar el {i.contactar_el}"
+            for n, i in enumerate(rows, 1)
+        ]
+        return (
+            "Cuotas prioritarias por fecha de vencimiento:\n"
+            + "\n".join(lines)
+            + "\n\nRequiere revisión humana."
+        )
     number = re.search(r"\b(\d{1,3})\b", text)
     if re.search(r"plan|capacidad|calendario|exporta|organiza", text):
         result = session.call("plan_cuotas", {"capacidad": int(number.group(1)) if number else 20})
@@ -440,8 +545,13 @@ def answer(session: Session, question: str, selected: str | None) -> str:
     refusal = guard(question, selected)
     if refusal:
         return refusal
+    body = _respond(session, question, selected, found)
+    return "\n\n".join([*corrections(question), body])
+
+
+def _respond(session: Session, question: str, selected: str | None, found: set[str]) -> str:
     try:
-        quotas = _quotas_answer(session, question)
+        quotas = _quotas_answer(session, question, selected)
         if quotas is not None:
             return quotas
         work = _operations(session, question, found)

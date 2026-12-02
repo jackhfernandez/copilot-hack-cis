@@ -350,8 +350,9 @@ def _quotas_top(session: Session, limite: int = 5) -> tuple[dict, str]:
     }, summary
 
 
-def _quotas_plan(session: Session, capacidad: int = 20) -> tuple[dict, str]:
-    result = cuotas.plan(session.data.directory, max(1, min(int(capacidad), 1000)))
+def _quotas_plan(session: Session, capacidad: int = 20, diaria: int = 0) -> tuple[dict, str]:
+    daily = max(1, min(int(diaria), 1000)) if diaria else None
+    result = cuotas.plan(session.data.directory, max(1, min(int(capacidad), 1000)), daily)
     if not result.available:
         return {"estado": "pendiente"}, "No hay predicciones por cuota."
     share = result.share_of_expected
@@ -365,11 +366,13 @@ def _quotas_plan(session: Session, capacidad: int = 20) -> tuple[dict, str]:
     return {
         "capacidad": result.capacity,
         "contactos": result.contacts,
+        "sin_dia": result.unscheduled,
         "plan": [_quotas_summary(i) for i in result.selected],
         "por_dia": [d.model_dump(mode="json") for d in result.by_day],
         "atrasos_esperados_cubiertos": result.expected_late_covered,
         "proporcion_de_esperados": share,
-        "exportar": f"/api/cuotas/export?capacity={result.capacity}",
+        "exportar": f"/api/cuotas/export?capacity={result.capacity}"
+        + (f"&daily={daily}" if daily else ""),
     }, summary
 
 
@@ -431,7 +434,7 @@ TOOLS: dict[str, Tool] = {
     "plan_cuotas": Tool(
         "Plan de cobranza por cuota según la capacidad de gestión, ordenado por fecha.",
         _quotas_plan,
-        {"capacidad": {"type": "integer"}},
+        {"capacidad": {"type": "integer"}, "diaria": {"type": "integer"}},
     ),
     "rendimiento_modelo": Tool("Métricas validadas y aporte del GPS.", _model),
     "simular_impacto": Tool(
