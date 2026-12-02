@@ -26,7 +26,7 @@ Los commits fuera de plazo no valen. Se entrega en la página «Mi equipo». Cad
 - [x] Plantillas inspeccionadas (492 contratos; 702 cuotas / 351 clientes; vencimientos 2–15 nov).
 - [x] Ambos CSV generados y validados (`.\datos.ps1 entregar`).
 - [x] Pruebas anti-fuga y de población en verde (`.\pruebas.ps1`).
-- [ ] **[PANEL]** Confirmar en «Mi equipo» la URL del repositorio y la rama que se evalúa. Verificado el 2 dic: la versión definitiva (V3) está en `dnl_v1`; `main` conserva la versión estable `f40843d` hasta que el equipo decida integrarla. Confirmar cuál revisa el jurado.
+- [ ] **[PANEL]** Registrar en «Mi equipo» la URL del repositorio. Verificado el 2 dic: `main` y `dnl_v1` contienen la versión definitiva (V3) con ambos CSV.
 - [ ] **[PANEL]** Usuario de GitHub del jurado (cuando se anuncie) para darle lectura si el repositorio es privado.
 - [ ] **[PANEL]** ¿Hay respuesta oficial sobre el GPS de la semana adicional? Si cambia el criterio, ajustar `gps_cutoff` en `backend/ml/installments.py`.
 - [ ] **[PANEL]** Estados semanales / evaluación oficiales (si se publican): `.\entrenar.ps1 -Etiquetas oficiales`.
