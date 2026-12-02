@@ -112,12 +112,12 @@ def build(m: dict, shots: Path, extra: Path, quotas: dict | None = None) -> str:
             f"<td>{scores['test']['brier']:.4f}</td></tr>"
         )
 
-    quota_rows, quota_gps = "", ""
+    quota_rows, quota_gps, quota_title = "", "", ""
     if quotas:
         table = {(r["model"], r["feature_set"]): r for r in quotas["tabla"]}
         chosen = quotas["seleccionado"]
         pair = quotas["gps_mismo_modelo"]
-        interval = quotas["gps_mejora_intervalo_95"]
+        interval = quotas["gps_mejora_intervalo_95_todos_los_cortes"]
 
         def qrow(name, scores, mark=False):
             return (
@@ -139,9 +139,13 @@ def build(m: dict, shots: Path, extra: Path, quotas: dict | None = None) -> str:
                 True,
             )
         )
+        top = table[chosen["modelo"], chosen["variables"]]["test"]["recall_at_20"]
+        base = quotas["regla_tradicional"]["test"]["recall_at_20"]
+        quota_title = f" · por cuota {pct(top, 0)} (regla {pct(base, 0)})"
         quota_gps = (
             f" Por cuota: IC 95% {pp(interval['low'])} a {pp(interval['high'])}"
-            f"{' (incluye el cero)' if interval['low'] <= 0 <= interval['high'] else ''}."
+            f"{' (incluye el cero)' if interval['low'] <= 0 <= interval['high'] else ''}. "
+            "Ranking, ensamble y modelo por semana no superaron al estable con datos de desarrollo."
         )
     slides = [
         f"""<section class="dark"><div class="eyebrow">1 · Problema y oportunidad</div>
@@ -194,7 +198,7 @@ interacciones; {experiments} configuraciones nuevas, ninguna superó la regla de
 Entrenamiento local en CPU.</p></section>""",
         f"""<section><div class="eyebrow">4 · Resultados comparativos</div>
 <h1 class="s4">Del 20% marcado, {pct(nested['model']['recall_at_20'], 0)} de los nuevos
-atrasos quedó dentro (regla simple: {pct(nested['rule']['recall_at_20'], 0)})</h1>
+atrasos quedó dentro (regla simple: {pct(nested['rule']['recall_at_20'], 0)}){quota_title}</h1>
 <table class="tight"><tr><th>Estrategia · Recall@20%</th><th>Desarrollo</th>
 <th>Prueba*</th><th>Todos</th><th>Brier*</th></tr>
 {row('Regla por atraso actual', rule)}{row('Mismo modelo · solo pagos', gps['pagos'])}
@@ -220,7 +224,8 @@ regla.</p></section>""",
 <h1>Un asistente de cobranza con herramientas, evidencia y límites</h1>
 <div class="grid two" style="grid-template-columns:1.35fr 1fr">
 <div>{picture(shots, '08.png')}<p class="note">Demostración con datos sintéticos.</p></div>
-<div><ul><li><b>18 herramientas</b> de solo lectura: priorizar, planificar por capacidad,
+<div><ul><li><b>20 herramientas</b> de solo lectura: priorizar, planificar por capacidad
+(una gestión por cliente, con calendario),
 comparar contratos y escenarios, explicar, detectar datos insuficientes, informar.</li>
 <li><b>Modelo local</b> ({agent['engine']}) que elige herramientas: en {agent['cases']} casos de
 prueba redactó {agent['answered_by_model']}; en el resto actuaron reglas, indicándolo.</li>

@@ -16,6 +16,12 @@ Sin datos confidenciales: las cifras viven en la carpeta privada.
 
 Resultados numéricos (provisionales, etiquetas derivadas del Excel) en `MILLENNIUM_DATA_DIR\salidas\cuotas\cuotas_metrics.json`. Experimento descartado: entrenar con cortes diarios (7× más filas) no mejoró la validación. El aporte del GPS es inconcluyente (intervalo bootstrap incluye cero).
 
+## Auditoría independiente (2 dic, tarde)
+
+- Corregido: la decisión de usar GPS dependía de los cortes de prueba; ahora usa solo desarrollo. Criterio de selección con Recall@20% primero y AP/Brier como desempate. Modelo y CSV por cuota sin cambios (mismo hash).
+- Experimentos (ranking, ensamble, modelo por semana): sin mejora sólida; se conserva el modelo estable. Detalle en docs/CUOTAS.md.
+- Plan de cobranza: una gestión por cliente, calendario con tope diario, nunca antes del corte. Agente: 20 herramientas (el PDF decía 18).
+
 ## Comandos
 
 - Demo: `.\run.ps1` · real: `.\run.ps1 -Modo real` · pruebas: `.\pruebas.ps1`

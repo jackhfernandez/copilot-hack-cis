@@ -114,7 +114,7 @@ def scenes(files: tuple[Path, Path]):
 
     def quotas(page):
         nav(page, "Cuotas y calendario")
-        field = page.get_by_label("Capacidad")
+        field = page.get_by_label("Contactos", exact=True)
         page.wait_for_timeout(700)
         field.fill("12")
         page.wait_for_timeout(900)

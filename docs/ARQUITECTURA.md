@@ -21,7 +21,7 @@ flowchart LR
   end
 
   subgraph APP["backend/app (FastAPI, solo localhost)"]
-    C[cartera, plan e impacto] --> A[agente: 18 herramientas de solo lectura]
+    C[cartera, plan e impacto] --> A[agente: 20 herramientas de solo lectura]
     B[lotes aislados: vista previa, confirmar, volver] --> C
     A -. opcional .-> L[LLM local Ollama]
   end

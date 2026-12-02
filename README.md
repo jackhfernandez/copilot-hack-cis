@@ -14,7 +14,7 @@ Anticipa qué contratos pasarán a tener **7 o más días de atraso en las próx
 | ¿Y los datos nuevos? | **Nuevas predicciones**: un contrato o un archivo, validación, vista previa, confirmación y exportación, sin reentrenar |
 | ¿Cómo reparto mi equipo? | **Plan de cobranza** por capacidad y perfil, mora y revisión técnica aparte, informe ejecutivo |
 
-- **Agente**: 18 herramientas de solo lectura, traza y evidencia visibles; rechaza sanciones y datos personales. Por reglas, u opcionalmente con un modelo local (Ollama) cuyas cifras se verifican. Ver [docs/AGENTE.md](docs/AGENTE.md).
+- **Agente**: 20 herramientas de solo lectura, traza y evidencia visibles; rechaza sanciones y datos personales. Por reglas, u opcionalmente con un modelo local (Ollama) cuyas cifras se verifican. Ver [docs/AGENTE.md](docs/AGENTE.md).
 - **Modelos**: regresión logística, Random Forest, Extra Trees, HistGradientBoosting, CatBoost, LightGBM, XGBoost, Optuna y ensamble, con SHAP. Todo en CPU.
 - **Documentación**: [arquitectura](docs/ARQUITECTURA.md) · [metodología](docs/METODOLOGIA.md) · [agente](docs/AGENTE.md) · [nuevas predicciones](docs/NUEVAS_PREDICCIONES.md) · [eliminación de datos](docs/ELIMINACION_DE_DATOS.md) · [checklist de entrega](entregables/CHECKLIST.md) · [progreso](PROGRESO.md)
 

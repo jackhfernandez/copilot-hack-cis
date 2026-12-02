@@ -14,7 +14,7 @@ Los commits fuera de plazo no valen. Se entrega en la página «Mi equipo». Cad
 | ¿Se evita usar `se_cobro_mora`, `ignition`, `totaldistance`? | Sí (no se usan). Unidades: `distance` en km; odómetro leído con su unidad. |
 | ¿Ausencia de señal ≠ inactividad? | Faltante con cobertura propia; nunca 0 km. Visible en la interfaz. |
 | ¿Hay acciones de cobranza con revisión humana? | Sí: cada alerta/plan marca `requires_human_review`; la decisión se registra; no hay sanciones ni bloqueos. |
-| ¿El GPS mejora la predicción por cuota? | No de forma concluyente: el intervalo bootstrap de la mejora incluye el cero (ver `cuotas_metrics.json`, carpeta privada). El pipeline solo usa GPS si la mejora es concluyente; si no, lo usa como contexto de la alerta. |
+| ¿El GPS mejora la predicción por cuota? | No de forma concluyente: el intervalo bootstrap de la mejora incluye el cero (ver `cuotas_metrics.json`, carpeta privada). El pipeline solo usa GPS si la mejora es concluyente medida con los cortes de desarrollo (no con la prueba); si no, lo usa como contexto de la alerta. |
 | ¿Las métricas son oficiales? | No. Etiquetas derivadas del Excel y validación histórica: **provisional**. La evaluación oficial la calcula Millennium. |
 | ¿Hay licencia MIT? | Sí (`LICENSE`). |
 | ¿Hay datos privados en el repositorio? | Solo los dos CSV oficiales. `.\revisar-privacidad.ps1` lo comprueba (sin Excel, GPS, modelos, claves ni resultados). |
@@ -24,7 +24,7 @@ Los commits fuera de plazo no valen. Se entrega en la página «Mi equipo». Cad
 - [x] Plantillas inspeccionadas (492 contratos; 702 cuotas / 351 clientes; vencimientos 2–15 nov).
 - [x] Ambos CSV generados y validados (`.\datos.ps1 entregar`).
 - [x] Pruebas anti-fuga y de población en verde (`.\pruebas.ps1`).
-- [ ] **[PANEL]** Confirmar en «Mi equipo» la URL del repositorio y la rama que se evalúa. Esta rama es `dnl_v1`; si el jurado revisa `main`, el equipo debe integrarla (no se modificó `main`).
+- [ ] **[PANEL]** Confirmar en «Mi equipo» la URL del repositorio y la rama que se evalúa. Verificado el 2 dic: `dnl_v1` y `main` del repositorio del equipo apuntan al mismo commit estable `f40843d` (`main` se actualizó a pedido del usuario); los cambios posteriores se publican solo en `dnl_v1` hasta que el equipo decida integrarlos.
 - [ ] **[PANEL]** Usuario de GitHub del jurado (cuando se anuncie) para darle lectura si el repositorio es privado.
 - [ ] **[PANEL]** ¿Hay respuesta oficial sobre el GPS de la semana adicional? Si cambia el criterio, ajustar `gps_cutoff` en `backend/ml/installments.py`.
 - [ ] **[PANEL]** Estados semanales / evaluación oficiales (si se publican): `.\entrenar.ps1 -Etiquetas oficiales`.
