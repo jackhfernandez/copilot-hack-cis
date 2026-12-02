@@ -347,3 +347,40 @@ export interface ChatResponse {
   human_review_required: true
   source: Source
 }
+
+export interface CuotaItem {
+  id_contrato: string
+  cuota: number
+  vencimiento: string
+  contactar_el: string
+  probability: number
+  rank: number
+  prioritized: boolean
+  pagada_antes: boolean
+  dias_atraso_actual: number
+  factors: Factor[]
+  gps: { estado: "observada" | "sin reportes" | "no consultada"; gps_dias_posteriores: number; senales: Record<string, number | null> }
+  action: Action
+}
+
+export interface CuotasResponse {
+  available: boolean
+  source: Source | null
+  corte: string | null
+  note: string | null
+  gps_semana_nueva: boolean
+  total: number
+  priority_count: number
+  expected_late: number
+  items: CuotaItem[]
+}
+
+export interface CuotaPlan {
+  available: boolean
+  capacity: number
+  selected: CuotaItem[]
+  by_day: { date: string; count: number; expected_late: number }[]
+  expected_late_covered: number
+  share_of_expected: number | null
+  note: string
+}

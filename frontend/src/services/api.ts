@@ -4,6 +4,8 @@ import type {
   ContractDetail,
   BatchRequest,
   ContractQueue,
+  CuotaPlan,
+  CuotasResponse,
   Health,
   Impact,
   ImpactRequest,
@@ -55,6 +57,10 @@ export const api = {
   batchExportUrl: (id: string) => `/api/predict/batch/${encodeURIComponent(id)}/export`,
   plan: (capacity: number | null, signal?: AbortSignal) =>
     request<Plan>(`/plan${capacity ? `?capacity=${capacity}` : ""}`, { signal }),
+  cuotas: (signal?: AbortSignal) => request<CuotasResponse>("/cuotas", { signal }),
+  cuotaPlan: (capacity: number, signal?: AbortSignal) =>
+    request<CuotaPlan>(`/cuotas/plan?capacity=${capacity}`, { signal }),
+  cuotaExportUrl: (capacity: number) => `/api/cuotas/export?capacity=${capacity}`,
   reportUrl: "/api/report/export",
   predictionsUrl: "/api/predictions/export",
   alertsUrl: "/api/alerts/export",

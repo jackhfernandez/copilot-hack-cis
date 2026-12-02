@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Activity, Bot, FileUp, ChartNoAxesCombined, ClipboardList, Coins, Inbox, Layers3, LayoutDashboard, ShieldCheck } from "lucide-react"
+import { Activity, Bot, CalendarDays, FileUp, ChartNoAxesCombined, ClipboardList, Coins, Inbox, Layers3, LayoutDashboard, ShieldCheck } from "lucide-react"
 import { lazy, Suspense } from "react"
 import { Navigate, NavLink, Route, Routes, useLocation } from "react-router-dom"
 import { LoadingState } from "@/components/PageElements"
@@ -14,10 +14,12 @@ const ImpactPage = lazy(() => import("@/pages/ImpactPage"))
 const AgentPage = lazy(() => import("@/pages/AgentPage"))
 const PredictPage = lazy(() => import("@/pages/PredictPage"))
 const PlanPage = lazy(() => import("@/pages/PlanPage"))
+const CuotasPage = lazy(() => import("@/pages/CuotasPage"))
 
 const navigation = [
   { path: "/", label: "Resumen", icon: LayoutDashboard },
   { path: "/bandeja", label: "Bandeja de gestión", icon: Inbox },
+  { path: "/cuotas", label: "Cuotas y calendario", icon: CalendarDays },
   { path: "/plan", label: "Plan de cobranza", icon: ClipboardList },
   { path: "/nuevas", label: "Nuevas predicciones", icon: FileUp },
   { path: "/agente", label: "Agente", icon: Bot },
@@ -96,6 +98,7 @@ export default function App() {
             <Routes>
               <Route path="/" element={<OverviewPage />} />
               <Route path="/bandeja" element={<RiskQueuePage />} />
+              <Route path="/cuotas" element={<CuotasPage />} />
               <Route path="/plan" element={<PlanPage />} />
               <Route path="/nuevas" element={<PredictPage />} />
               <Route path="/agente" element={<AgentPage />} />

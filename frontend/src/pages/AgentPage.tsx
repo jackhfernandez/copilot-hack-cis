@@ -16,6 +16,7 @@ const TOOLS = [
   ["informe_ejecutivo", "Informe con observado, estimado y supuestos"],
   ["tendencia_cartera", "Cómo cambia la cartera semana a semana"],
   ["resultado_priorizacion · limitaciones_prediccion", "Alcance del 20% y qué no se puede afirmar"],
+  ["cuotas_prioritarias · plan_cuotas", "Riesgo por cuota, calendario y plan por capacidad"],
   ["rendimiento_modelo · simular_impacto", "Validación y escenario económico"],
 ]
 
@@ -27,6 +28,8 @@ export default function AgentPage() {
         description="Planifica qué consultar, encadena herramientas de solo lectura, cita la evidencia y propone; una persona decide." />
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <CopilotPanel suggestions={[
+          "¿Qué cuotas tienen mayor riesgo esta semana?",
+          "Tengo capacidad para 20 cuotas, genera el plan de contacto",
           "¿Qué contratos debemos revisar hoy?",
           "Tengo capacidad para 25 llamadas, arma un plan",
           "Prepara un informe para la gerencia",
