@@ -188,3 +188,41 @@ def test_csv_validation_detects_problems(tmp_path):
 def test_feature_sets_share_the_same_rows():
     assert set(PAYMENT_FEATURES) < set(ins.FEATURE_SETS["pagos"])
     assert set(ins.FEATURE_SETS["pagos"]) < set(ins.FEATURE_SETS["pagos_gps"])
+
+
+def test_recall20_rounds_up_and_breaks_ties_deterministically():
+    cutoff = T("2026-10-04")
+    frame = pd.DataFrame(
+        {
+            "id_contrato": ["B", "A", "C", "D", "E"],
+            "fecha_corte": cutoff,
+            "cuota": [1, 1, 1, 1, 1],
+            "probability": [0.5] * 5,  # empate total
+            "target": [0, 1, 0, 0, 1],
+        }
+    )
+    # ceil(0,2 × 5) = 1 fila priorizada; el empate se resuelve por id: gana "A" (atrasada).
+    assert ins.recall20(frame, RULES) == 0.5
+    assert ins.recall20(frame.assign(target=0), RULES) is None
+
+
+def test_selection_prefers_recall_and_only_then_secondary_metrics():
+    from ml.cuotas import selection_key
+
+    def scores(recall, ap, brier):
+        return {"recall_at_20": recall, "average_precision": ap, "brier": brier}
+
+    assert selection_key(scores(0.72, 0.1, 0.2)) > selection_key(scores(0.70, 0.9, 0.01))
+    # Dentro de 0,5 pp es empate técnico: decide Average Precision y luego Brier.
+    assert selection_key(scores(0.700, 0.6, 0.08)) > selection_key(scores(0.702, 0.5, 0.08))
+    assert selection_key(scores(0.700, 0.6, 0.07)) > selection_key(scores(0.700, 0.6, 0.08))
+
+
+def test_gps_decision_never_reads_the_test_cutoffs():
+    import inspect
+
+    from ml import cuotas
+
+    source = inspect.getsource(cuotas.run)
+    block = source[source.index("best_gps") : source.index("use_gps =")]
+    assert '"test"' not in block and "every(" not in block

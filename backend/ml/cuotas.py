@@ -17,9 +17,23 @@ from ml.models import candidate
 from ml.policy import business_rules, load_policy, recommend
 from ml.predict import contributions, factors
 from ml.submission import write_submission
-from ml.train import merit
 
 CUTOFF = pd.Timestamp("2026-11-01")
+RECALL_STEP = 0.005  # diferencias de Recall@20% menores a 0,5 pp se consideran empate
+
+
+def selection_key(scores: dict) -> tuple:
+    """Criterio de selección SOLO con cortes de desarrollo.
+
+    Primero Recall@20% (métrica oficial); en empate técnico, Average Precision y luego Brier.
+    """
+    return (
+        round((scores["recall_at_20"] or 0) / RECALL_STEP),
+        scores["average_precision"] or 0,
+        -scores["brier"],
+    )
+
+
 FAST = [
     candidate("logistica_c0.1", "logistica", {"C": 0.1}),
     candidate("logistica_c1", "logistica", {"C": 1.0}),
@@ -191,14 +205,17 @@ def run(
             [preds[name, feature_set, "development"], preds[name, feature_set, "test"]]
         )
 
+    def development(name, feature_set):
+        return preds[name, feature_set, "development"]
+
     # El GPS solo entra si su mejora es concluyente: intervalo bootstrap (95%) por encima de 0
-    # para el mejor candidato con GPS, medido sobre todos los cortes evaluados.
+    # para el mejor candidato con GPS, medido SOLO en cortes de desarrollo (la prueba no decide).
     best_gps = max(
         (r for r in result["table"] if r["feature_set"] == "pagos_gps"),
-        key=lambda r: merit(r["development"]),
+        key=lambda r: selection_key(r["development"]),
     )
     gps_gain = ins.bootstrap_gain(
-        every(best_gps["model"], "pagos"), every(best_gps["model"], "pagos_gps"), rules
+        development(best_gps["model"], "pagos"), development(best_gps["model"], "pagos_gps"), rules
     )
     use_gps = bool(gps_ready and gps_gain["low"] > 0)
     log(
@@ -206,7 +223,7 @@ def run(
         f"usar GPS: {use_gps}"
     )
     allowed = [r for r in result["table"] if use_gps or r["feature_set"] == "pagos"]
-    best = max(allowed, key=lambda r: merit(r["development"]))
+    best = max(allowed, key=lambda r: selection_key(r["development"]))
     chosen = next(c for c in candidates if c.name == best["model"])
     columns = ins.FEATURE_SETS[best["feature_set"]]
     base_rate = float(labeled.target.mean())
@@ -252,6 +269,7 @@ def run(
     summary = {
         "corte": str(CUTOFF.date()),
         "etiquetas": "derivadas del Excel (no oficiales)",
+        "nota": "Los cortes de prueba ya fueron examinados: no son una evaluación independiente.",
         "entrenamiento": {
             "filas": int(len(labeled)),
             "atrasadas": int(labeled.target.sum()),
@@ -267,8 +285,8 @@ def run(
         "tabla": result["table"],
         "regla_tradicional": result["rule"],
         "gps_mismo_modelo": {s: {p: pair[s][p] for p in ("development", "test")} for s in pair},
-        "gps_mejora_intervalo_95": interval,
-        "gps_mejor_candidato_intervalo_95": gps_gain,
+        "gps_mejora_intervalo_95_todos_los_cortes": interval,
+        "gps_mejor_candidato_intervalo_95_desarrollo": gps_gain,
         "usa_gps": use_gps,
         "lift_prueba": ins.lift(pair[best["feature_set"]]["test"], base_rate),
         "prediccion": {
@@ -295,7 +313,7 @@ def demo(installments, activity, coverage, output: Path, log=print) -> dict:
     rows = ins.build_rows(installments, plan.training_cutoffs, activity, coverage, rules, CUTOFF)
     labeled = rows[rows.target.notna()]
     result = ins.evaluate(rows, rules, plan.development, plan.holdout, DEMO_CANDIDATES, log)
-    best = max(result["table"], key=lambda r: merit(r["development"]))
+    best = max(result["table"], key=lambda r: selection_key(r["development"]))
     chosen = next(c for c in DEMO_CANDIDATES if c.name == best["model"])
     columns = ins.FEATURE_SETS[best["feature_set"]]
     eligible = ins.eligible_contracts(installments, CUTOFF, rules)
