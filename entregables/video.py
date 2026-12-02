@@ -120,6 +120,11 @@ def scenes(files: tuple[Path, Path]):
         page.wait_for_timeout(900)
         reveal(page, page.get_by_text("Calendario de gestión"))
 
+    def value(page):
+        nav(page, "Impacto")
+        page.wait_for_timeout(900)
+        reveal(page, page.get_by_text("Escenarios del primer año"))
+
     def upload(page):
         nav(page, "Nuevas predicciones")
         inputs = page.locator("input[type=file]")
@@ -132,12 +137,6 @@ def scenes(files: tuple[Path, Path]):
         button.click()
         page.get_by_text("Puntuados").wait_for(timeout=60_000)
         reveal(page, page.get_by_text("Puntuados"))
-
-    def explain(page):
-        button = page.get_by_role("button", name="Explicar").first
-        reveal(page, button)
-        button.click()
-        reveal(page, page.get_by_text("Por qué:"))
 
     def confirm(page):
         button = page.get_by_role("button", name="Actualizar cartera con estos resultados")
@@ -184,8 +183,8 @@ def scenes(files: tuple[Path, Path]):
     return [
         ("El problema", "Qué cuota fallará y cuándo conviene actuar.", start),
         ("Por cuota", "Nueva regla: riesgo y fecha de contacto de cada cuota.", quotas),
+        ("Impacto", "Mismas llamadas, más riesgo atendido. Un piloto lo comprobará.", value),
         ("Nuevas predicciones", "Cargo cuotas y GPS: valida y calcula sin reentrenar.", upload),
-        ("Explicación", "Cada resultado explica motivo, datos y acción.", explain),
         ("Confirmación", "La cartera se actualiza solo si lo confirmo.", confirm),
         ("Plan", "Reparte la capacidad del equipo por perfil.", plan),
         ("Decisión humana", "Reviso el caso y registro mi decisión.", decide),

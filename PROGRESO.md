@@ -22,6 +22,13 @@ Resultados numéricos (provisionales, etiquetas derivadas del Excel) en `MILLENN
 - Experimentos (ranking, ensamble, modelo por semana): sin mejora sólida; se conserva el modelo estable. Detalle en docs/CUOTAS.md.
 - Plan de cobranza: una gestión por cliente, calendario con tope diario, nunca antes del corte. Agente: 20 herramientas (el PDF decía 18).
 
+## V3 (2 dic)
+
+- Evidencia GPS y fechas de contacto coherentes: nada posterior al contacto.
+- Experimentos: un empate en desarrollo ya no reemplaza al modelo estable; sin Brier ficticio.
+- Agente: corrige premisas falsas, rechaza claves e inyección, no envía ni aprueba, atiende capacidad diaria y clientes con varias cuotas.
+- Impacto por cuota: tradicional frente a plan por cliente, escenarios, sensibilidad y piloto (supuestos editables).
+
 ## Comandos
 
 - Demo: `.\run.ps1` · real: `.\run.ps1 -Modo real` · pruebas: `.\pruebas.ps1`

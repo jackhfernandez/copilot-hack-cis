@@ -49,3 +49,8 @@ El CSV por contrato se reproduce con `.\entrenar.ps1`.
 - **Resultado de la corrección:** el modelo y el CSV por cuota no cambiaron (mismo SHA-256).
 - **Experimentos dirigidos** (`ml/cuota_experiments.py`, mismas filas, cortes y purga): CatBoostRanker (YetiRank agrupado por corte), ensamble de rangos regresión logística + CatBoost (pesos 0,25/0,5/0,75 elegidos solo con desarrollo) y regresión logística por semana de horizonte. Ninguno superó de forma sólida al modelo estable en desarrollo; CatBoost solo mostró mejor resultado en cortes de prueba ya examinados y peor en desarrollo, por lo que no se adoptó. Se conserva el modelo estable.
 - **Plan de cobranza:** una gestión por cliente (sus dos cuotas se agrupan), agendada 3 días antes del primer vencimiento sin ir antes del corte ni al día del vencimiento, con tope diario opcional. En datos sintéticos, con las mismas llamadas, cubre más atrasos esperados que ordenar cuota por cuota. Es una estimación del modelo: no demuestra atrasos evitados.
+
+## V3
+
+- La evidencia GPS mostrada usa solo días anteriores al corte; `disponible_desde` impide agendar antes de que exista la información del puntaje.
+- `/api/cuotas/impacto` simula, con las mismas llamadas, cobranza por atraso y vencimiento, riesgo por cuota y plan por cliente; añade escenarios, sensibilidad y escala. La cobertura es esperada (probabilidades del modelo) y el dinero usa supuestos editables.

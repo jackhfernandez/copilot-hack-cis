@@ -1,3 +1,4 @@
+# ruff: noqa: E501  (plantilla HTML de las láminas)
 """Genera la presentación PDF (7 láminas) a partir de métricas agregadas locales.
 
 Solo usa cifras agregadas de metrics.json; las capturas deben ser de la demo sintética.
@@ -10,9 +11,12 @@ import argparse
 import base64
 import html
 import json
+import sys
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
 
 CSS = """
 @page { size: 1280px 720px; margin: 0 }
@@ -68,7 +72,7 @@ def picture(folder: Path, name: str) -> str:
     return f'<img src="data:image/png;base64,{data}">'
 
 
-def build(m: dict, shots: Path, extra: Path, quotas: dict | None = None) -> str:
+def build(m: dict, shots: Path, extra: Path, quotas: dict | None = None, sim=None) -> str:
     tested = json.loads((extra / "experimentos.json").read_text(encoding="utf-8"))
     experiments = len(tested["results"]) - 1 + len(tested["tuned"]["results"])
     if tested["accepted"] or any(r["accepted"] for r in tested["tuned"]["results"]):
@@ -82,9 +86,7 @@ def build(m: dict, shots: Path, extra: Path, quotas: dict | None = None) -> str:
     rule, gps, trend = m["heuristic"], m["gps_comparison"], m["trend"][-1]
     gap = m["uncertainty"]["nested_vs_rule"]
     delta = m["uncertainty"]["gps_same_model"]
-    capacity = {round(p["fraction"], 2): p for p in m["capacity"]}
     gap_note = "" if gap["low"] > 0.001 else " (el límite inferior toca cero: no es concluyente)"
-    only = m["diagnostics"]["gps_only"]
     folds = len(m["development_cutoffs"]) + len(m["test_cutoffs"])
     data = m["data"]
     gps_clear = delta["low"] > 0
@@ -100,16 +102,12 @@ def build(m: dict, shots: Path, extra: Path, quotas: dict | None = None) -> str:
         else "Etiquetas oficiales"
     )
     real = m["source"] == "real"
-    value_cases = nested["model"]["recall_at_20"] * (trend["expected_new_defaults"] or 0)
-    rule_cases = nested["rule"]["recall_at_20"] * (trend["expected_new_defaults"] or 0)
 
     def row(name, scores, mark=False):
         return (
             f"<tr class='{'us' if mark else ''}'><td>{html.escape(name)}</td>"
             f"<td>{pct(scores['development']['recall_at_20'])}</td>"
-            f"<td>{pct(scores['test']['recall_at_20'])}</td>"
-            f"<td>{pct(scores['all']['recall_at_20']) if scores.get('all') else '—'}</td>"
-            f"<td>{scores['test']['brier']:.4f}</td></tr>"
+            f"<td>{pct(scores['test']['recall_at_20'])}</td></tr>"
         )
 
     quota_rows, quota_gps, quota_title = "", "", ""
@@ -123,12 +121,11 @@ def build(m: dict, shots: Path, extra: Path, quotas: dict | None = None) -> str:
             return (
                 f"<tr class='{'us' if mark else ''}'><td>{html.escape(name)}</td>"
                 f"<td>{pct(scores['development']['recall_at_20'])}</td>"
-                f"<td>{pct(scores['test']['recall_at_20'])}</td><td>—</td>"
-                f"<td>{scores['test']['brier']:.4f}</td></tr>"
+                f"<td>{pct(scores['test']['recall_at_20'])}</td></tr>"
             )
 
         quota_rows = (
-            "<tr><td colspan='5' style='background:#f1f5fb'><b>Entregable 2 · por cuota "
+            "<tr><td colspan='3' style='background:#f1f5fb'><b>Entregable 2 · por cuota "
             "(regla oficial del 30 nov)</b></td></tr>"
             + qrow("Cuota · regla tradicional", quotas["regla_tradicional"])
             + qrow("Cuota · mismo modelo, solo pagos", pair["pagos"])
@@ -200,11 +197,9 @@ Entrenamiento local en CPU.</p></section>""",
 <h1 class="s4">Del 20% marcado, {pct(nested['model']['recall_at_20'], 0)} de los nuevos
 atrasos quedó dentro (regla simple: {pct(nested['rule']['recall_at_20'], 0)}){quota_title}</h1>
 <table class="tight"><tr><th>Estrategia · Recall@20%</th><th>Desarrollo</th>
-<th>Prueba*</th><th>Todos</th><th>Brier*</th></tr>
+<th>Prueba*</th></tr>
 {row('Regla por atraso actual', rule)}{row('Mismo modelo · solo pagos', gps['pagos'])}
 {row('Mismo modelo · pagos + GPS', gps['pagos_gps'])}
-<tr><td>Solo GPS (diagnóstico)</td><td>{pct(only['development']['recall_at_20'])}</td>
-<td>{pct(only['test']['recall_at_20'])}</td><td>—</td><td>{only['test']['brier']:.4f}</td></tr>
 {row(f"Modelo operativo ({operative_name})", ops, True)}{quota_rows}</table>
 <div class="grid two" style="margin-top:10px">
 <div class="card"><h3>Frente a la regla (cifra del título)</h3><p>Modelo elegido solo con el
@@ -224,52 +219,51 @@ regla.</p></section>""",
 <h1>Un asistente de cobranza con herramientas, evidencia y límites</h1>
 <div class="grid two" style="grid-template-columns:1.35fr 1fr">
 <div>{picture(shots, '08.png')}<p class="note">Demostración con datos sintéticos.</p></div>
-<div><ul><li><b>20 herramientas</b> de solo lectura: priorizar, planificar por capacidad
-(una gestión por cliente, con calendario),
-comparar contratos y escenarios, explicar, detectar datos insuficientes, informar.</li>
-<li><b>Modelo local</b> ({agent['engine']}) que elige herramientas: en {agent['cases']} casos de
-prueba redactó {agent['answered_by_model']}; en el resto actuaron reglas, indicándolo.</li>
-<li><b>Cifras verificadas</b>: se descarta la respuesta con números que no salen de las
-herramientas. Un modelo pequeño aún puede interpretarlas mal: la evidencia queda a la vista.</li>
-<li>Rechaza sanciones, datos personales y preguntas fuera de alcance. Nada sale del
-equipo.</li></ul></div></div></section>""",
-        f"""<section><div class="eyebrow">6 · Impacto y viabilidad</div>
-<h1>Actuar desde el primer día de atraso: {early['relative_risk']:.0f} veces más riesgo</h1>
+<div><ul><li><b>20 herramientas</b> de solo lectura: priorizar, planificar, comparar,
+explicar e informar.</li>
+<li><b>Calendario inteligente</b>: una gestión por cliente, tope diario, nunca antes de tener la
+información; exporta el plan.</li>
+<li><b>Cifras verificadas</b>: salen de las herramientas. Modelo local opcional
+({agent['engine']}); reglas por defecto.</li>
+<li><b>Límites</b>: rechaza claves, datos personales, envíos y sanciones; corrige premisas
+falsas. La persona decide.</li>
+</ul></div></div></section>""",
+        f"""<section><div class="eyebrow">6 · Impacto y eficiencia operativa</div>
+<h1>Mismas llamadas, más riesgo atendido: una gestión por cliente</h1>
 <div class="grid three">
-<div class="card"><div class="big orange">{pct(early['rate_late'], 0)}</div><p>de contratos con
-1–6 días llegó a 7+ (al día: {pct(early['rate_current'])}). Asociación, no causa.</p></div>
-<div class="card"><div class="big">{pct(early['share_of_new_defaults'], 0)}</div><p>de los
-nuevos atrasos sale de ese grupo, que es {pct(early['share_of_rows'], 0)} de los contratos
-evaluados.</p></div>
-<div class="card"><div class="big">{value_cases:.0f} vs {rule_cases:.0f}</div><p>atrasos
-alcanzados por ciclo (estimación) priorizando el 20%, frente a la regla.</p></div></div>
-<div class="grid two" style="margin-top:20px">
-<div class="card"><h3>Capacidad (validación) · modelo / regla</h3><p>10%:
-{pct(capacity[0.1]['model'], 0)} / {pct(capacity[0.1]['rule'], 0)} · 20%:
-{pct(capacity[0.2]['model'], 0)} / {pct(capacity[0.2]['rule'], 0)} · 30%:
-{pct(capacity[0.3]['model'], 0)} / {pct(capacity[0.3]['rule'], 0)}. La ventaja está en la
-capacidad limitada.</p><h3 style="margin-top:14px">Valor
-(supuestos editables)</h3><p>neto = alcanzados × efectividad × monto − gestiones × costo. La
-app calcula la efectividad mínima para recuperar el costo.</p></div>
-<div class="card"><h3>Viabilidad</h3><ul><li>CPU de una laptop; sin APIs de pago ni
-nube.</li><li>Carga semanal de archivos y predicción sin reentrenar; reentrenamiento con un
-comando.</li><li>Piloto de 6 semanas con asignación al azar para medir atrasos evitados.</li>
-<li>Antes de producción: estados semanales oficiales, autenticación, base de datos y
-monitoreo.</li></ul></div></div></section>""",
-        f"""<section class="dark"><div class="eyebrow">7 · Diferenciación y cierre</div>
+<div class="card"><h3>Observado (histórico)</h3><div class="big orange">{pct(early['rate_late'], 0)}</div>
+<p>de contratos con 1–6 días llegó a 7+ (al día: {pct(early['rate_current'])}). Asociación, no
+causa. Ahí actuar antes importa.</p></div>
+<div class="card"><h3>Simulación (datos sintéticos)</h3>
+<div class="big">{sim.strategies[2].expected_late_covered:.1f} vs
+{sim.strategies[0].expected_late_covered:.1f}</div><p>atrasos <i>esperados</i> cubiertos con
+{sim.capacity} llamadas: Copilot frente a cobranza por atraso y vencimiento (riesgo por cuota sin
+agrupar: {sim.strategies[1].expected_late_covered:.1f}).</p></div>
+<div class="card"><h3>Eficiencia (simulación)</h3><div class="big">{sim.calls_saved}</div>
+<p>llamadas repetidas que se evitan por ciclo. Supone que una gestión sirve para las dos cuotas
+del cliente.</p></div></div>
+<div class="grid two" style="margin-top:18px;grid-template-columns:1.25fr 1fr">
+<table class="tight"><tr><th>Escenario (supuestos)</th><th>Efectividad</th><th>Neto 1.er año</th></tr>
+{''.join(f"<tr><td>{x.name}</td><td>{pct(x.effectiveness, 0)}</td><td>S/ {x.net_first_year:,.0f}</td></tr>" for x in sim.scenarios)}
+</table>
+<div class="card"><h3>Lectura honesta</h3><p>Con S/ 150 por atraso, S/ 3 000 de implementación y
+S/ 200 al mes (supuestos, no cifras de Millennium) y solo {sim.capacity} llamadas, se necesita
+{pct(sim.break_even_effectiveness, 0)} de efectividad para recuperar el costo. El retorno depende
+de escala y efectividad: por eso se propone medirlas.</p></div></div></section>""",
+        f"""<section class="dark"><div class="eyebrow">7 · Viabilidad, diferenciación y piloto</div>
 <h1>No es un tablero con chat: es una cola de trabajo verificable</h1>
-<div class="grid two" style="margin-top:10px">
-<div class="card"><h3>Lo que nos distingue</h3><ul><li>Evidencia con intervalos y límites
-declarados, incluido lo que el GPS <i>no</i> demuestra.</li><li>Refinanciaciones y señal
-faltante tratadas sin mirar el futuro.</li><li>Humano en control y política configurable ante
-cambios de reglas.</li><li>Reproducible: un comando para entrenar y otro para
-iniciar.</li></ul></div>
-<div class="card"><h3>Siguiente paso con Millennium</h3><ul><li>Confirmar estados_semanales y
-tratamiento de la mora vigente.</li><li>Piloto con grupo de control sobre atrasos de 1–6
-días.</li><li>Sumar semanas de GPS para decidir su aporte.</li></ul></div></div>
-<p style="margin-top:36px;font-size:26px"><b>Anticipar, explicar y acompañar:</b> que el
+<div class="grid two" style="margin-top:6px">
+<div class="card"><h3>Piloto de 6 semanas</h3><ul><li>Asignación al azar: Copilot o cobranza
+actual, mismo equipo y capacidad.</li><li>Indicador principal: cuotas que llegan a 7+ días.</li>
+<li>Secundarios: llamadas por cliente, minutos, costo por atraso evitado, quejas.</li>
+<li>Se escala solo si el intervalo de la reducción queda sobre cero.</li></ul></div>
+<div class="card"><h3>Viable y distinto</h3><ul><li>CPU de una laptop; sin APIs de pago ni
+envío de datos.</li><li>Adaptado al cambio oficial de contrato a cuota con pruebas
+anti-fuga.</li><li>Humano en control; política configurable.</li><li>Antes de producción: estados
+oficiales, autenticación y monitoreo.</li></ul></div></div>
+<p style="margin-top:30px;font-size:25px"><b>Anticipar, explicar y acompañar:</b> que el
 vehículo siga trabajando y la cuota se siga pagando.</p>
-<p class="note" style="margin-top:14px">{provisional}. Licencia MIT.</p></section>""",
+<p class="note" style="margin-top:12px">{provisional}. Licencia MIT.</p></section>""",
     ]
     footer = "Datos reales agregados · confidencial" if real else "Datos sintéticos"
     if m["label_source"] != "oficial":
@@ -291,6 +285,7 @@ def main() -> None:
     parser.add_argument("--capturas", required=True)
     parser.add_argument("--salida", required=True)
     parser.add_argument("--cuotas", help="cuotas_metrics.json (resultados por cuota)")
+    parser.add_argument("--demo", default=str(ROOT / "artifacts" / "demo"))
     arguments = parser.parse_args()
     metrics = json.loads(Path(arguments.metricas).read_text(encoding="utf-8"))
     output = Path(arguments.salida)
@@ -299,7 +294,13 @@ def main() -> None:
     quotas = None
     if arguments.cuotas:
         quotas = json.loads(Path(arguments.cuotas).read_text(encoding="utf-8"))
-    document = build(metrics, Path(arguments.capturas), extra, quotas)
+    sys.path.insert(0, str(ROOT / "backend"))
+    from app.services import cuotas as quota_service
+
+    sim = quota_service.impact(Path(arguments.demo), 20)
+    if not sim.available or sim.source != "simulado":
+        raise SystemExit("La simulación de impacto requiere la demostración sintética.")
+    document = build(metrics, Path(arguments.capturas), extra, quotas, sim)
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(channel="msedge", headless=True)
         page = browser.new_page(viewport={"width": 1280, "height": 720})
