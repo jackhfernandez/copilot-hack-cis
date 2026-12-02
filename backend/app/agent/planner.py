@@ -5,6 +5,7 @@ from unicodedata import combining, normalize
 
 from app.agent import operations  # noqa: F401 (registra las herramientas de trabajo)
 from app.agent.tools import Session, ToolError, percent
+from app.services import cuotas
 
 ID_PATTERN = re.compile(r"\b[A-Z]{2,5}-?\d{3,8}\b", re.IGNORECASE)
 
@@ -383,6 +384,49 @@ def _operations(session: Session, question: str, found: set[str]) -> str | None:
     return None
 
 
+def _quotas_answer(session: Session, question: str) -> str | None:
+    """Preguntas sobre cuotas, calendario o plan por capacidad (si hay predicciones por cuota)."""
+    text = plain(question)
+    if not re.search(r"cuotas|calendario|plan preventivo", text):
+        return None
+    if ID_PATTERN.search(question) or not cuotas.load(session.data.directory).available:
+        return None
+    number = re.search(r"\b(\d{1,3})\b", text)
+    if re.search(r"plan|capacidad|calendario|exporta|organiza", text):
+        result = session.call("plan_cuotas", {"capacidad": int(number.group(1)) if number else 20})
+        if "estado" in result:
+            return None
+        lines = [
+            f"{n}. {c['id_contrato']} · cuota {c['cuota']} vence {c['vencimiento']} · contactar "
+            f"el {c['contactar_el']} · riesgo {percent(c['probabilidad'])}. {c['accion']}."
+            for n, c in enumerate(result["plan"][:10], 1)
+        ]
+        days = "; ".join(f"{d['date']}: {d['count']}" for d in result["por_dia"])
+        share = result["proporcion_de_esperados"]
+        covered = result["atrasos_esperados_cubiertos"]
+        share_text = f" ({share:.0%} del total estimado)" if share is not None else ""
+        return (
+            f"Plan preventivo de {len(result['plan'])} cuotas (capacidad {result['capacidad']}), "
+            f"ordenado por fecha de contacto. Cubre {covered} atrasos esperados{share_text}.\n"
+            f"Contactos por día: {days}.\n"
+            + "\n".join(lines)
+            + f"\n\nExporta el plan completo en {result['exportar']}. Cada gestión requiere "
+            "revisión humana; las cifras son estimaciones del modelo, no resultados observados."
+        )
+    result = session.call("cuotas_prioritarias", {"limite": int(number.group(1)) if number else 8})
+    if "estado" in result:
+        return None
+    lines = [
+        f"{n}. {c['id_contrato']} · cuota {c['cuota']} vence {c['vencimiento']} · riesgo "
+        f"{percent(c['probabilidad'])}. {c['motivo']}"
+        for n, c in enumerate(result["cuotas"], 1)
+    ]
+    return (
+        f"Cuotas con mayor riesgo ({result['total_prioritarias']} prioritarias de "
+        f"{result['total_cuotas']}):\n" + "\n".join(lines) + f"\n\n{result['nota']}"
+    )
+
+
 def answer(session: Session, question: str, selected: str | None) -> str:
     found = intents(question)
     if "sancion" in found:
@@ -396,6 +440,9 @@ def answer(session: Session, question: str, selected: str | None) -> str:
     if refusal:
         return refusal
     try:
+        quotas = _quotas_answer(session, question)
+        if quotas is not None:
+            return quotas
         work = _operations(session, question, found)
         if work is not None:
             return work

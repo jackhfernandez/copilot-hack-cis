@@ -12,6 +12,8 @@ from app.schemas import (
     ContractDetail,
     ContractQueue,
     ContractSummary,
+    CuotaPlan,
+    CuotasResponse,
     Health,
     Impact,
     ImpactRequest,
@@ -21,7 +23,7 @@ from app.schemas import (
     Review,
     ReviewRequest,
 )
-from app.services import batches, portfolio
+from app.services import batches, cuotas, portfolio
 from app.services.millennium import HttpMillennium, IntegrationUnavailable, millennium_provider
 from ml.policy import business_rules
 
@@ -204,8 +206,32 @@ def export_report(data: Data) -> Response:
     return Response(
         report_markdown(data).encode("utf-8-sig"),
         media_type="text/markdown",
+        headers={"Content-Disposition": f'attachment; filename="informe-{data.cutoff}{suffix}.md"'},
+    )
+
+
+@router.get("/cuotas")
+def cuotas_list(data: Data) -> CuotasResponse:
+    return cuotas.load(data.directory)
+
+
+@router.get("/cuotas/plan")
+def cuotas_plan(data: Data, capacity: Annotated[int, Query(ge=1, le=100_000)] = 20) -> CuotaPlan:
+    return cuotas.plan(data.directory, capacity)
+
+
+@router.get("/cuotas/export", response_class=Response, responses=CSV_RESPONSE)
+def cuotas_export(data: Data, capacity: Annotated[int, Query(ge=1, le=100_000)] = 20) -> Response:
+    result = cuotas.plan(data.directory, capacity)
+    if not result.available:
+        raise HTTPException(status_code=409, detail="No hay predicciones por cuota.")
+    name = "plan-cuotas-simulado" if data.source == "simulado" else "plan-cuotas-provisional"
+    return Response(
+        cuotas.plan_csv(result.selected),
+        media_type="text/csv",
         headers={
-            "Content-Disposition": f'attachment; filename="informe-{data.cutoff}{suffix}.md"'
+            "Content-Disposition": f'attachment; filename="{name}.csv"',
+            "X-Data-Source": data.source,
         },
     )
 

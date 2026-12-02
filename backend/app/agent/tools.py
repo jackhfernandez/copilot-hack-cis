@@ -7,6 +7,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from app.schemas import Action, AgentStep, ContractDetail, Evidence, ImpactRequest
+from app.services import cuotas
 from app.services.portfolio import PortfolioData, impact, portfolio_summary
 from ml.policy import business_rules, load_policy
 
@@ -317,6 +318,60 @@ def _impact(
     return result, summary
 
 
+def _quotas_summary(item) -> dict:
+    reason = " ".join(f.detail for f in item.factors if f.direction == "aumenta")
+    return {
+        "id_contrato": item.id_contrato,
+        "cuota": item.cuota,
+        "vencimiento": str(item.vencimiento),
+        "contactar_el": str(item.contactar_el),
+        "probabilidad": item.probability,
+        "motivo": reason or "Sin factores que eleven el riesgo",
+        "accion": item.action.titulo,
+        "gps": item.gps.estado,
+    }
+
+
+def _quotas_top(session: Session, limite: int = 5) -> tuple[dict, str]:
+    data = cuotas.load(session.data.directory)
+    if not data.available:
+        return {"estado": "pendiente"}, "No hay predicciones por cuota."
+    rows = [item for item in data.items if item.prioritized][: max(1, min(int(limite), 25))]
+    summary = (
+        f"{len(rows)} de {data.priority_count} cuotas prioritarias; "
+        f"{data.expected_late} atrasos esperados en {data.total} cuotas (estimación del modelo)."
+    )
+    session.add("Modelo", "Riesgo por cuota", summary + " " + cuotas.NOTE)
+    return {
+        "cuotas": [_quotas_summary(i) for i in rows],
+        "total_prioritarias": data.priority_count,
+        "total_cuotas": data.total,
+        "nota": cuotas.NOTE,
+    }, summary
+
+
+def _quotas_plan(session: Session, capacidad: int = 20) -> tuple[dict, str]:
+    result = cuotas.plan(session.data.directory, max(1, min(int(capacidad), 1000)))
+    if not result.available:
+        return {"estado": "pendiente"}, "No hay predicciones por cuota."
+    share = result.share_of_expected
+    summary = (
+        f"Plan de {len(result.selected)} cuotas; cubre {result.expected_late_covered} de los "
+        f"atrasos esperados ({share:.0%}). Requiere revisión humana."
+        if share is not None
+        else f"Plan de {len(result.selected)} cuotas."
+    )
+    session.add("Modelo", "Plan de cobranza por cuota", summary)
+    return {
+        "capacidad": result.capacity,
+        "plan": [_quotas_summary(i) for i in result.selected],
+        "por_dia": [d.model_dump(mode="json") for d in result.by_day],
+        "atrasos_esperados_cubiertos": result.expected_late_covered,
+        "proporcion_de_esperados": share,
+        "exportar": f"/api/cuotas/export?capacity={result.capacity}",
+    }, summary
+
+
 def _policy(session: Session) -> tuple[dict, str]:
     policy = load_policy()
     session.add("Política", "Límites de cobranza", "; ".join(policy["prohibido"]) + ".")
@@ -367,6 +422,16 @@ TOOLS: dict[str, Tool] = {
     "actividad_gps": _contract_tool("Cobertura de señal y uso del vehículo.", _gps),
     "explicar_riesgo": _contract_tool("Factores del modelo para un contrato.", _explain),
     "accion_recomendada": _contract_tool("Gestión sugerida por la política.", _action),
+    "cuotas_prioritarias": Tool(
+        "Cuotas con mayor riesgo de atraso (7+ días) y su fecha de contacto.",
+        _quotas_top,
+        {"limite": {"type": "integer"}},
+    ),
+    "plan_cuotas": Tool(
+        "Plan de cobranza por cuota según la capacidad de gestión, ordenado por fecha.",
+        _quotas_plan,
+        {"capacidad": {"type": "integer"}},
+    ),
     "rendimiento_modelo": Tool("Métricas validadas y aporte del GPS.", _model),
     "simular_impacto": Tool(
         "Escenario económico con supuestos.",

@@ -517,3 +517,52 @@ class ChatResponse(BaseModel):
     limitations: list[str]
     human_review_required: Literal[True] = True
     source: Source
+
+
+class CuotaGps(BaseModel):
+    estado: Literal["observada", "sin reportes", "no consultada"]
+    gps_dias_posteriores: int
+    senales: dict[str, float | None]
+
+
+class CuotaItem(BaseModel):
+    id_contrato: str
+    cuota: int
+    vencimiento: date
+    contactar_el: date
+    probability: Probability
+    rank: int
+    prioritized: bool
+    pagada_antes: bool
+    dias_atraso_actual: int
+    factors: list[Factor]
+    gps: CuotaGps
+    action: Action
+
+
+class CuotasResponse(BaseModel):
+    available: bool
+    source: Source | None = None
+    corte: date | None = None
+    note: str | None = None
+    gps_semana_nueva: bool = False
+    total: int = 0
+    priority_count: int = 0
+    expected_late: float = 0
+    items: list[CuotaItem] = []
+
+
+class CuotaDay(BaseModel):
+    date: date
+    count: int
+    expected_late: float
+
+
+class CuotaPlan(BaseModel):
+    available: bool
+    capacity: int
+    selected: list[CuotaItem] = []
+    by_day: list[CuotaDay] = []
+    expected_late_covered: float = 0
+    share_of_expected: float | None = None
+    note: str = ""
