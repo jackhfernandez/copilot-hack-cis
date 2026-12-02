@@ -38,6 +38,9 @@ table { width: 100%; border-collapse: collapse; background: white; border-radius
 th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid #e0e6ef; font-size: 17px }
 th { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: #54647d }
 tr.us td { background: #eef4ff; font-weight: 700 }
+h1.s4 { font-size: 31px; margin-bottom: 8px }
+.tight th, .tight td { padding: 4px 12px; font-size: 14px }
+.tight + .grid .card p { font-size: 14px }
 img { width: 100%; border-radius: 12px; border: 1px solid #e0e6ef; display: block }
 .note { font-size: 14px; color: #54647d } .dark .note { color: #b6c2d9 }
 .foot { position: absolute; bottom: 18px; left: 64px; right: 64px; display: flex;
@@ -158,7 +161,7 @@ gestión de mora, no una alerta</p></div></div>
         f"""<section><div class="eyebrow">2 · Solución</div>
 <h1>Millennium Copilot: de los datos a una gestión que una persona aprueba</h1>
 <div class="grid two" style="grid-template-columns:1.35fr 1fr">
-<div>{picture(shots, '05.png')}<p class="note">Plan de cobranza · demostración
+<div>{picture(shots, '06.png')}<p class="note">Plan de cobranza · demostración
 con datos sintéticos.</p></div>
 <div><ul><li><b>Predice sobre datos nuevos</b>: un contrato o un archivo, con validación, vista
 previa y confirmación. Sin reentrenar y sin inventar lo que falta.</li>
@@ -190,16 +193,16 @@ desarrollo. Segunda ronda: especialistas por segmento, ranking directo, anomalí
 interacciones; {experiments} configuraciones nuevas, ninguna superó la regla de aceptación.
 Entrenamiento local en CPU.</p></section>""",
         f"""<section><div class="eyebrow">4 · Resultados comparativos</div>
-<h1>Del 20% marcado, {pct(nested['model']['recall_at_20'], 0)} de los nuevos atrasos quedó dentro
-(regla simple: {pct(nested['rule']['recall_at_20'], 0)})</h1>
-<table><tr><th>Estrategia · Recall@20%</th><th>Desarrollo</th><th>Prueba*</th><th>Todos</th>
-<th>Brier*</th></tr>
+<h1 class="s4">Del 20% marcado, {pct(nested['model']['recall_at_20'], 0)} de los nuevos
+atrasos quedó dentro (regla simple: {pct(nested['rule']['recall_at_20'], 0)})</h1>
+<table class="tight"><tr><th>Estrategia · Recall@20%</th><th>Desarrollo</th>
+<th>Prueba*</th><th>Todos</th><th>Brier*</th></tr>
 {row('Regla por atraso actual', rule)}{row('Mismo modelo · solo pagos', gps['pagos'])}
 {row('Mismo modelo · pagos + GPS', gps['pagos_gps'])}
 <tr><td>Solo GPS (diagnóstico)</td><td>{pct(only['development']['recall_at_20'])}</td>
 <td>{pct(only['test']['recall_at_20'])}</td><td>—</td><td>{only['test']['brier']:.4f}</td></tr>
 {row(f"Modelo operativo ({operative_name})", ops, True)}{quota_rows}</table>
-<div class="grid two" style="margin-top:18px">
+<div class="grid two" style="margin-top:10px">
 <div class="card"><h3>Frente a la regla (cifra del título)</h3><p>Modelo elegido solo con el
 pasado, {nested['cutoffs']} cortes y {nested['model']['positives']} atrasos:
 {pct(nested['model']['recall_at_20'])} frente a {pct(nested['rule']['recall_at_20'])}; IC 95%
@@ -216,7 +219,7 @@ regla.</p></section>""",
         f"""<section><div class="eyebrow">5 · Agente de IA</div>
 <h1>Un asistente de cobranza con herramientas, evidencia y límites</h1>
 <div class="grid two" style="grid-template-columns:1.35fr 1fr">
-<div>{picture(shots, '07.png')}<p class="note">Demostración con datos sintéticos.</p></div>
+<div>{picture(shots, '08.png')}<p class="note">Demostración con datos sintéticos.</p></div>
 <div><ul><li><b>18 herramientas</b> de solo lectura: priorizar, planificar por capacidad,
 comparar contratos y escenarios, explicar, detectar datos insuficientes, informar.</li>
 <li><b>Modelo local</b> ({agent['engine']}) que elige herramientas: en {agent['cases']} casos de

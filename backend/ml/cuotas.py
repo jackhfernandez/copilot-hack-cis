@@ -168,7 +168,8 @@ def run(
     contracts = sorted(installments.id_contrato.unique())
     activity, coverage, with_week = merged_telemetry(data, contracts)
     clients = template.id_contrato.nunique()
-    gps_ready = with_week >= clients and not force_payments_only
+    # Unidades sin datos de la semana nueva quedan como «no consultada» (faltante, no 0 km).
+    gps_ready = with_week >= 0.95 * clients and not force_payments_only
     log(f"Plantilla: {len(template)} cuotas, {clients} clientes. GPS nuevo: {with_week}/{clients}")
 
     plan = ins.default_plan(CUTOFF.date(), rules)
@@ -261,6 +262,7 @@ def run(
         "desarrollo": [str(c.date()) for c in plan.development],
         "prueba": [str(c.date()) for c in plan.holdout],
         "gps_nuevo_clientes": int(with_week),
+        "gps_nuevo_clientes_sin_datos": int(clients - with_week),
         "seleccionado": {"modelo": chosen.name, "variables": best["feature_set"]},
         "tabla": result["table"],
         "regla_tradicional": result["rule"],
