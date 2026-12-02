@@ -353,13 +353,14 @@ export interface CuotaItem {
   cuota: number
   vencimiento: string
   contactar_el: string
+  disponible_desde: string | null
   probability: number
   rank: number
   prioritized: boolean
   pagada_antes: boolean
   dias_atraso_actual: number
   factors: Factor[]
-  gps: { estado: "observada" | "sin reportes" | "no consultada"; gps_dias_posteriores: number; senales: Record<string, number | null> }
+  gps: { estado: "observada" | "sin reportes" | "no consultada"; gps_dias_posteriores: number; senales: Record<string, number | null>; datos_hasta: string | null }
   action: Action
 }
 
@@ -386,4 +387,27 @@ export interface CuotaPlan {
   expected_late_covered: number
   share_of_expected: number | null
   note: string
+}
+
+export interface QuotaImpact {
+  available: boolean
+  source: Source | null
+  capacity: number
+  strategies: { name: string; calls: number; cuotas: number; clients: number; expected_late_covered: number; hours: number }[]
+  calls_saved: number
+  hours_saved_per_cycle: number
+  incremental_covered: number
+  break_even_effectiveness: number | null
+  scenarios: { name: string; effectiveness: number; avoided_per_cycle: number; value_per_year: number; cost_first_year: number; net_first_year: number; roi: number | null }[]
+  sensitivity: { amount: number; effectiveness: number; net_first_year: number }[]
+  by_capacity: { capacity: number; traditional: number; grouped: number; net_moderate: number }[]
+  assumptions: string[]
+}
+
+export interface QuotaImpactRequest {
+  capacity: number
+  minutes: number
+  amount: number
+  implementation: number
+  monthly: number
 }

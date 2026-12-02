@@ -1,6 +1,7 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 import { Bar, BarChart, CartesianGrid, LabelList, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts"
+import { QuotaImpact } from "@/components/QuotaImpact"
 import { CardTitle, PageHeading, ProvenanceNotice, QueryState, Stat } from "@/components/PageElements"
 import { Card } from "@/components/ui/card"
 import { chart, number, percent, soles } from "@/lib/utils"
@@ -33,6 +34,8 @@ export default function ImpactPage() {
     <div className="space-y-5">
       <PageHeading eyebrow="Negocio" title="Impacto económico"
         description="Escenario por ciclo de dos semanas. El alcance sale de la validación del modelo; el dinero depende de supuestos que cobranzas debe ajustar." />
+      <QuotaImpact />
+      <h2 className="text-lg font-bold">Por contrato: escenario con el modelo validado</h2>
       <Card className="grid gap-5 p-5 md:grid-cols-3">
         {FIELDS.map((field) => (
           <label key={field.key} className="text-sm font-semibold">

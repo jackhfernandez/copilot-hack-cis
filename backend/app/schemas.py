@@ -523,6 +523,7 @@ class CuotaGps(BaseModel):
     estado: Literal["observada", "sin reportes", "no consultada"]
     gps_dias_posteriores: int
     senales: dict[str, float | None]
+    datos_hasta: date | None = None
 
 
 class CuotaItem(BaseModel):
@@ -530,6 +531,7 @@ class CuotaItem(BaseModel):
     cuota: int
     vencimiento: date
     contactar_el: date
+    disponible_desde: date | None = None
     probability: Probability
     rank: int
     prioritized: bool
@@ -569,3 +571,50 @@ class CuotaPlan(BaseModel):
     expected_late_covered: float = 0
     share_of_expected: float | None = None
     note: str = ""
+
+
+class QuotaStrategy(BaseModel):
+    name: str
+    calls: int
+    cuotas: int
+    clients: int
+    expected_late_covered: float
+    hours: float
+
+
+class QuotaScenario(BaseModel):
+    name: str
+    effectiveness: Probability
+    avoided_per_cycle: float
+    value_per_year: float
+    cost_first_year: float
+    net_first_year: float
+    roi: float | None
+
+
+class QuotaSensitivity(BaseModel):
+    amount: float
+    effectiveness: Probability
+    net_first_year: float
+
+
+class QuotaCapacity(BaseModel):
+    capacity: int
+    traditional: float
+    grouped: float
+    net_moderate: float
+
+
+class QuotaImpact(BaseModel):
+    available: bool
+    source: Source | None = None
+    capacity: int = 0
+    strategies: list[QuotaStrategy] = []
+    calls_saved: int = 0
+    hours_saved_per_cycle: float = 0
+    incremental_covered: float = 0
+    break_even_effectiveness: float | None = None
+    scenarios: list[QuotaScenario] = []
+    sensitivity: list[QuotaSensitivity] = []
+    by_capacity: list[QuotaCapacity] = []
+    assumptions: list[str] = []

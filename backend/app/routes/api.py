@@ -20,6 +20,7 @@ from app.schemas import (
     ModelMetrics,
     Plan,
     Portfolio,
+    QuotaImpact,
     Review,
     ReviewRequest,
 )
@@ -222,6 +223,18 @@ def cuotas_plan(
     daily: Annotated[int | None, Query(ge=1, le=10_000)] = None,
 ) -> CuotaPlan:
     return cuotas.plan(data.directory, capacity, daily)
+
+
+@router.get("/cuotas/impacto")
+def cuotas_impact(
+    data: Data,
+    capacity: Annotated[int, Query(ge=1, le=100_000)] = 20,
+    minutes: Annotated[float, Query(gt=0, le=120)] = 6,
+    amount: Annotated[float, Query(gt=0, le=1_000_000)] = 150,
+    implementation: Annotated[float, Query(ge=0, le=10_000_000)] = 3000,
+    monthly: Annotated[float, Query(ge=0, le=1_000_000)] = 200,
+) -> QuotaImpact:
+    return cuotas.impact(data.directory, capacity, minutes, amount, implementation, monthly)
 
 
 @router.get("/cuotas/export", response_class=Response, responses=CSV_RESPONSE)

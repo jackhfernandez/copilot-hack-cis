@@ -6,6 +6,8 @@ import type {
   ContractQueue,
   CuotaPlan,
   CuotasResponse,
+  QuotaImpact,
+  QuotaImpactRequest,
   Health,
   Impact,
   ImpactRequest,
@@ -62,6 +64,11 @@ export const api = {
     request<CuotaPlan>(`/cuotas/plan?capacity=${capacity}${daily ? `&daily=${daily}` : ""}`, { signal }),
   cuotaExportUrl: (capacity: number, daily: number | null) =>
     `/api/cuotas/export?capacity=${capacity}${daily ? `&daily=${daily}` : ""}`,
+  quotaImpact: (values: QuotaImpactRequest, signal?: AbortSignal) =>
+    request<QuotaImpact>(
+      `/cuotas/impacto?${new URLSearchParams(Object.entries(values).map(([k, v]) => [k, String(v)]))}`,
+      { signal },
+    ),
   reportUrl: "/api/report/export",
   predictionsUrl: "/api/predictions/export",
   alertsUrl: "/api/alerts/export",
