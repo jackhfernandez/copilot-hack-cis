@@ -55,18 +55,40 @@ def test_quota_endpoint_ranks_and_flags_priorities():
     assert all(item["contactar_el"] < item["vencimiento"] for item in data["items"])
 
 
-def test_plan_respects_capacity_and_orders_by_contact_date():
+def test_plan_groups_by_client_and_respects_capacities():
     plan = client.get("/api/cuotas/plan?capacity=7").json()
-    assert plan["capacity"] == 7 and len(plan["selected"]) == 7
+    clients = {item["id_contrato"] for item in plan["selected"]}
+    assert plan["capacity"] == 7 and plan["contacts"] == len(clients) == 7
+    assert len(plan["selected"]) >= 7 and not any(i["pagada_antes"] for i in plan["selected"])
+    corte = client.get("/api/cuotas").json()["corte"]
+    for item in plan["selected"]:
+        # nunca antes de que exista la información ni el mismo día del vencimiento o después
+        assert corte <= item["contactar_el"] < item["vencimiento"]
     dates = [item["contactar_el"] for item in plan["selected"]]
     assert dates == sorted(dates)
-    assert sum(day["count"] for day in plan["by_day"]) == 7
+    assert sum(day["count"] for day in plan["by_day"]) == plan["contacts"]
     assert 0 < plan["share_of_expected"] <= 1
+    # Capacidad diaria: nunca más contactos por día que el tope; lo que no cabe se informa.
+    limited = client.get("/api/cuotas/plan?capacity=30&daily=2").json()
+    assert all(day["count"] <= 2 for day in limited["by_day"])
+    assert limited["contacts"] + limited["unscheduled"] == 30
     assert client.get("/api/cuotas/plan?capacity=0").status_code == 422
     export = client.get("/api/cuotas/export?capacity=7")
     rows = list(csv.DictReader(StringIO(export.text)))
-    assert len(rows) == 7 and all(row["revision_humana"] == "requerida" for row in rows)
+    assert len(rows) == len(plan["selected"])
+    assert all(row["revision_humana"] == "requerida" for row in rows)
     assert "simulado" in export.headers["content-disposition"]
+
+
+def test_grouped_plan_covers_more_expected_delays_per_contact_than_simple_ranking():
+    data = client.get("/api/cuotas").json()
+    calls = 15
+    simple = sum(
+        i["probability"] for i in [x for x in data["items"] if not x["pagada_antes"]][:calls]
+    )
+    grouped = client.get(f"/api/cuotas/plan?capacity={calls}").json()["expected_late_covered"]
+    # Misma cantidad de llamadas: agrupar por cliente nunca cubre menos riesgo esperado.
+    assert grouped >= simple - 0.05
 
 
 def test_agent_answers_from_quota_tools():

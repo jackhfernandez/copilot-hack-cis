@@ -216,13 +216,21 @@ def cuotas_list(data: Data) -> CuotasResponse:
 
 
 @router.get("/cuotas/plan")
-def cuotas_plan(data: Data, capacity: Annotated[int, Query(ge=1, le=100_000)] = 20) -> CuotaPlan:
-    return cuotas.plan(data.directory, capacity)
+def cuotas_plan(
+    data: Data,
+    capacity: Annotated[int, Query(ge=1, le=100_000)] = 20,
+    daily: Annotated[int | None, Query(ge=1, le=10_000)] = None,
+) -> CuotaPlan:
+    return cuotas.plan(data.directory, capacity, daily)
 
 
 @router.get("/cuotas/export", response_class=Response, responses=CSV_RESPONSE)
-def cuotas_export(data: Data, capacity: Annotated[int, Query(ge=1, le=100_000)] = 20) -> Response:
-    result = cuotas.plan(data.directory, capacity)
+def cuotas_export(
+    data: Data,
+    capacity: Annotated[int, Query(ge=1, le=100_000)] = 20,
+    daily: Annotated[int | None, Query(ge=1, le=10_000)] = None,
+) -> Response:
+    result = cuotas.plan(data.directory, capacity, daily)
     if not result.available:
         raise HTTPException(status_code=409, detail="No hay predicciones por cuota.")
     name = "plan-cuotas-simulado" if data.source == "simulado" else "plan-cuotas-provisional"

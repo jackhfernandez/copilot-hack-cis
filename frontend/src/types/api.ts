@@ -378,6 +378,9 @@ export interface CuotasResponse {
 export interface CuotaPlan {
   available: boolean
   capacity: number
+  contacts: number
+  daily_capacity: number | null
+  unscheduled: number
   selected: CuotaItem[]
   by_day: { date: string; count: number; expected_late: number }[]
   expected_late_covered: number

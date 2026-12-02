@@ -58,9 +58,10 @@ export const api = {
   plan: (capacity: number | null, signal?: AbortSignal) =>
     request<Plan>(`/plan${capacity ? `?capacity=${capacity}` : ""}`, { signal }),
   cuotas: (signal?: AbortSignal) => request<CuotasResponse>("/cuotas", { signal }),
-  cuotaPlan: (capacity: number, signal?: AbortSignal) =>
-    request<CuotaPlan>(`/cuotas/plan?capacity=${capacity}`, { signal }),
-  cuotaExportUrl: (capacity: number) => `/api/cuotas/export?capacity=${capacity}`,
+  cuotaPlan: (capacity: number, daily: number | null, signal?: AbortSignal) =>
+    request<CuotaPlan>(`/cuotas/plan?capacity=${capacity}${daily ? `&daily=${daily}` : ""}`, { signal }),
+  cuotaExportUrl: (capacity: number, daily: number | null) =>
+    `/api/cuotas/export?capacity=${capacity}${daily ? `&daily=${daily}` : ""}`,
   reportUrl: "/api/report/export",
   predictionsUrl: "/api/predictions/export",
   alertsUrl: "/api/alerts/export",

@@ -27,10 +27,11 @@ function GpsTag({ item }: { item: CuotaItem }) {
 
 export default function CuotasPage() {
   const [capacity, setCapacity] = useState(20)
+  const [daily, setDaily] = useState<number | null>(null)
   const all = useQuery({ queryKey: ["cuotas"], queryFn: ({ signal }) => api.cuotas(signal) })
   const plan = useQuery({
-    queryKey: ["cuotas-plan", capacity],
-    queryFn: ({ signal }) => api.cuotaPlan(capacity, signal),
+    queryKey: ["cuotas-plan", capacity, daily],
+    queryFn: ({ signal }) => api.cuotaPlan(capacity, daily, signal),
     placeholderData: keepPreviousData,
   })
   const data = all.data
@@ -41,7 +42,7 @@ export default function CuotasPage() {
       <PageHeading eyebrow="Regla oficial por cuota" title="Cuotas y calendario de cobranza"
         description="Cobranzas gestiona cuotas con fecha de vencimiento: aquí se ve cuál puede fallar y cuándo conviene actuar. Toda gestión requiere revisión humana."
         action={data?.available && (
-          <Button asChild><a href={api.cuotaExportUrl(capacity)}><Download aria-hidden /> Exportar plan ({capacity})</a></Button>
+          <Button asChild><a href={api.cuotaExportUrl(capacity, daily)}><Download aria-hidden /> Exportar plan ({capacity} contactos)</a></Button>
         )} />
       <QueryState pending={all.isPending} error={all.error} retry={() => all.refetch()} />
       {data && !data.available && (
@@ -61,18 +62,23 @@ export default function CuotasPage() {
 
           <Card className="p-5">
             <CardTitle title="Calendario de gestión"
-              hint="Con tu capacidad, qué cuotas contactar y cuándo (3 días antes del vencimiento)"
-              action={
+              hint="Una gestión por cliente, agendada 3 días antes del primer vencimiento (nunca antes del corte) y dentro de tu capacidad diaria"
+              action={<div className="flex flex-wrap gap-4">
                 <label className="flex items-center gap-2 text-sm font-semibold">
-                  Capacidad
+                  Contactos
                   <input type="number" min={1} max={500} value={capacity} className="field w-24"
                     onChange={(event) => setCapacity(Math.max(1, Math.min(500, Number(event.target.value) || 1)))} />
                 </label>
+                <label className="flex items-center gap-2 text-sm font-semibold">
+                  Tope diario
+                  <input type="number" min={1} max={500} value={daily ?? ""} placeholder="sin tope" className="field w-28"
+                    onChange={(event) => setDaily(event.target.value ? Math.max(1, Math.min(500, Number(event.target.value))) : null)} />
+                </label></div>
               } />
             {plan.data?.available && (
               <>
                 <p className="mb-3 text-sm">
-                  Con {plan.data.capacity} gestiones se cubren <strong>{number(plan.data.expected_late_covered, 1)}</strong> atrasos esperados
+                  Con {plan.data.contacts} contactos ({plan.data.selected.length} cuotas){plan.data.unscheduled > 0 ? `, ${plan.data.unscheduled} sin día disponible` : ""} se cubren <strong>{number(plan.data.expected_late_covered, 1)}</strong> atrasos esperados
                   {plan.data.share_of_expected !== null && <> (<strong>{percent(plan.data.share_of_expected, 0)}</strong> del total estimado)</>}.
                   Es una estimación del modelo, no un resultado observado.
                 </p>

@@ -406,7 +406,8 @@ def _quotas_answer(session: Session, question: str) -> str | None:
         covered = result["atrasos_esperados_cubiertos"]
         share_text = f" ({share:.0%} del total estimado)" if share is not None else ""
         return (
-            f"Plan preventivo de {len(result['plan'])} cuotas (capacidad {result['capacidad']}), "
+            f"Plan preventivo: {result['contactos']} contactos (capacidad {result['capacidad']}) "
+            f"que abarcan {len(result['plan'])} cuotas, una gestión por cliente, "
             f"ordenado por fecha de contacto. Cubre {covered} atrasos esperados{share_text}.\n"
             f"Contactos por día: {days}.\n"
             + "\n".join(lines)

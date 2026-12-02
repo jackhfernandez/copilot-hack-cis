@@ -2,10 +2,12 @@
 
 import json
 from collections import defaultdict
+from datetime import timedelta
 from functools import lru_cache
 from pathlib import Path
 
 from app.schemas import CuotaDay, CuotaItem, CuotaPlan, CuotasResponse
+from ml.policy import load_policy
 
 NOTE = (
     "Probabilidad de que la cuota se pague con 7+ días de atraso o siga impaga. Etiquetas "
@@ -49,32 +51,69 @@ def load(directory: Path | None) -> CuotasResponse:
     )
 
 
-def plan(directory: Path | None, capacity: int) -> CuotaPlan:
-    """Las `capacity` cuotas de mayor riesgo (sin las pagadas), ordenadas por fecha de contacto."""
+def plan(directory: Path | None, capacity: int, daily: int | None = None) -> CuotaPlan:
+    """Plan de contactos: `capacity` clientes (una gestión por cliente, aunque tenga 2 cuotas).
+
+    Heurística transparente: se elige por riesgo esperado del cliente (suma de probabilidades de
+    sus cuotas aún impagas); cada contacto se agenda `anticipacion_dias` antes del primer
+    vencimiento, nunca antes del corte ni después del día previo al vencimiento y, si hay
+    capacidad diaria, en el día libre más cercano. Las cuotas ya pagadas no entran.
+    """
     data = load(directory)
     if not data.available:
         return CuotaPlan(available=False, capacity=capacity, note="No hay predicciones por cuota.")
-    pool = sorted(
-        (i for i in data.items if not i.pagada_antes), key=lambda i: (-i.probability, i.rank)
-    )
-    chosen = pool[:capacity]
-    selected = sorted(chosen, key=lambda i: (i.contactar_el, -i.probability))
-    days: dict = defaultdict(lambda: [0, 0.0])
+    lead = timedelta(days=load_policy()["cuotas"]["anticipacion_dias"])
+    groups: dict[str, list[CuotaItem]] = defaultdict(list)
+    for item in data.items:
+        if not item.pagada_antes:
+            groups[item.id_contrato].append(item)
+    ranked = sorted(
+        groups.values(), key=lambda g: (-sum(i.probability for i in g), g[0].id_contrato)
+    )[:capacity]
+    first = {g[0].id_contrato: min(i.vencimiento for i in g) for g in ranked}
+    start = data.corte
+    used: dict = defaultdict(int)
+    scheduled: dict[str, object] = {}
+    unscheduled = 0
+    for group in ranked:
+        client = group[0].id_contrato
+        latest = first[client] - timedelta(days=1)
+        preferred = min(max(first[client] - lead, start), latest)
+        span = (latest - start).days
+        order = sorted(
+            (start + timedelta(days=k) for k in range(max(span, 0) + 1)),
+            key=lambda d: (abs((d - preferred).days), d),
+        )
+        day = next((d for d in order if daily is None or used[d] < daily), None)
+        if day is None:
+            unscheduled += 1
+            continue
+        used[day] += 1
+        scheduled[client] = day
+    selected = [
+        item.model_copy(update={"contactar_el": scheduled[item.id_contrato]})
+        for group in ranked
+        if group[0].id_contrato in scheduled
+        for item in group
+    ]
+    selected.sort(key=lambda i: (i.contactar_el, -i.probability, i.id_contrato))
+    days: dict = defaultdict(float)
     for item in selected:
-        days[item.contactar_el][0] += 1
-        days[item.contactar_el][1] += item.probability
-    covered = sum(i.probability for i in chosen)
+        days[item.contactar_el] += item.probability
+    covered = sum(i.probability for i in selected)
     return CuotaPlan(
         available=True,
         capacity=capacity,
+        contacts=len(scheduled),
+        daily_capacity=daily,
+        unscheduled=unscheduled,
         selected=selected,
         by_day=[
-            CuotaDay(date=d, count=c, expected_late=round(p, 2))
-            for d, (c, p) in sorted(days.items())
+            CuotaDay(date=d, count=used[d], expected_late=round(days[d], 2)) for d in sorted(used)
         ],
         expected_late_covered=round(covered, 1),
         share_of_expected=round(covered / data.expected_late, 3) if data.expected_late else None,
-        note=NOTE + " Toda gestión requiere revisión humana.",
+        note=NOTE + " Una gestión por cliente; toda gestión requiere revisión humana.",
     )
 
 

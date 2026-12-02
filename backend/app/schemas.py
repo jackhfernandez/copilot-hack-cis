@@ -561,6 +561,9 @@ class CuotaDay(BaseModel):
 class CuotaPlan(BaseModel):
     available: bool
     capacity: int
+    contacts: int = 0
+    daily_capacity: int | None = None
+    unscheduled: int = 0
     selected: list[CuotaItem] = []
     by_day: list[CuotaDay] = []
     expected_late_covered: float = 0

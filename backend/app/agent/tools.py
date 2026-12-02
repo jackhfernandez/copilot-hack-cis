@@ -356,14 +356,15 @@ def _quotas_plan(session: Session, capacidad: int = 20) -> tuple[dict, str]:
         return {"estado": "pendiente"}, "No hay predicciones por cuota."
     share = result.share_of_expected
     summary = (
-        f"Plan de {len(result.selected)} cuotas; cubre {result.expected_late_covered} de los "
-        f"atrasos esperados ({share:.0%}). Requiere revisión humana."
+        f"Plan de {result.contacts} contactos ({len(result.selected)} cuotas); cubre "
+        f"{result.expected_late_covered} atrasos esperados ({share:.0%}). Requiere revisión humana."
         if share is not None
-        else f"Plan de {len(result.selected)} cuotas."
+        else f"Plan de {result.contacts} contactos."
     )
     session.add("Modelo", "Plan de cobranza por cuota", summary)
     return {
         "capacidad": result.capacity,
+        "contactos": result.contacts,
         "plan": [_quotas_summary(i) for i in result.selected],
         "por_dia": [d.model_dump(mode="json") for d in result.by_day],
         "atrasos_esperados_cubiertos": result.expected_late_covered,
